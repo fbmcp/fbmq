@@ -14,6 +14,7 @@ FetchContent_MakeAvailable(googletest)
 add_executable(fbmq_tests
   capi_smoke.c
   capi_test.cc
+  conn_string_test.cc
   filter_test.cc
   license_test.cc
   read_test.cc
@@ -34,7 +35,30 @@ if(NOT FBMQ_TEST_LICENSE)
   message(WARNING "No real fbmq license: set FBMQ_LICENSE before configuring. Tests that need a usable license will fail.")
 endif()
 
+# The DuckDB, MySQL/MariaDB and SQL Server drivers, called directly: no
+# license needed. Servers come from FBMQ_TEST_MYSQL, FBMQ_TEST_MARIADB and
+# FBMQ_TEST_SQLSERVER in the environment (drivers_test.cc).
+if(FBMQ_WITH_DUCKDB OR FBMQ_WITH_MYSQL OR FBMQ_WITH_SQLSERVER)
+  add_executable(fbmq_driver_tests drivers_test.cc)
+  target_link_libraries(fbmq_driver_tests PRIVATE fbmq GTest::gtest_main)
+  if(FBMQ_WITH_DUCKDB)
+    target_compile_definitions(fbmq_driver_tests PRIVATE FBMQ_WITH_DUCKDB)
+    target_include_directories(fbmq_driver_tests SYSTEM PRIVATE ${FBMQ_DUCKDB_INCLUDE})
+  endif()
+  if(FBMQ_WITH_MYSQL)
+    target_compile_definitions(fbmq_driver_tests PRIVATE FBMQ_WITH_MYSQL)
+    target_include_directories(fbmq_driver_tests SYSTEM PRIVATE ${FBMQ_MARIADB_INCLUDE})
+  endif()
+  if(FBMQ_WITH_SQLSERVER)
+    target_compile_definitions(fbmq_driver_tests PRIVATE FBMQ_WITH_SQLSERVER
+      "FBMQ_SQLSERVER_ODBC_DRIVER_DEFAULT=\"${FBMQ_SQLSERVER_ODBC_DRIVER_DEFAULT}\"")
+  endif()
+endif()
+
 include(GoogleTest)
+if(TARGET fbmq_driver_tests)
+  gtest_discover_tests(fbmq_driver_tests DISCOVERY_MODE PRE_TEST)
+endif()
 gtest_discover_tests(fbmq_tests
   DISCOVERY_MODE PRE_TEST
   PROPERTIES ENVIRONMENT "FBMQ_LICENSE=${FBMQ_TEST_LICENSE}")

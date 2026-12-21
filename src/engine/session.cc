@@ -39,11 +39,20 @@ std::string_view Version() { return "4.0.0"; }
 
 std::vector<std::string> Drivers() {
   std::vector<std::string> d;
+#if defined(FBMQ_WITH_DUCKDB)
+  d.emplace_back("duckdb");
+#endif
+#if defined(FBMQ_WITH_MYSQL)
+  d.emplace_back("mysql");
+#endif
 #if defined(FBMQ_WITH_POSTGRES)
   d.emplace_back("postgres");
 #endif
 #if defined(FBMQ_WITH_SQLITE)
   d.emplace_back("sqlite");
+#endif
+#if defined(FBMQ_WITH_SQLSERVER)
+  d.emplace_back("sqlserver");
 #endif
   return d;
 }
@@ -418,17 +427,20 @@ Result<std::unique_ptr<Connection>> Open(const SourceSpec& s,
     return internal::OpenPostgres(s.connection, error);
   }
 #endif
+#if defined(FBMQ_WITH_SQLSERVER)
+  if (s.driver == "sqlserver") {
+    return internal::OpenSqlServer(s.connection, error);
+  }
+#endif
+#if defined(FBMQ_WITH_MYSQL)
+  if (s.driver == "mysql") return internal::OpenMysql(s.connection, error);
+#endif
+#if defined(FBMQ_WITH_DUCKDB)
+  if (s.driver == "duckdb") return internal::OpenDuckdb(s.connection, error);
+#endif
   (void)s;
   error->assign("no such driver in this build");
   return Status(StatusCode::kNotFound);
-}
-
-const internal::Dialect& DialectOf(std::string_view driver) {
-  static const internal::Dialect kQuestion{
-      +[](int n) { return "?" + std::to_string(n); }};
-  static const internal::Dialect kDollar{
-      +[](int n) { return "$" + std::to_string(n); }};
-  return driver == "postgres" ? kDollar : kQuestion;
 }
 
 bool KnownDriver(std::string_view driver) {
@@ -518,7 +530,7 @@ Result<std::unique_ptr<Session>> Session::Create(const Context& ctx,
     probe_req.after = std::string();
     probe_req.max_rows = 1;
     impl->spec = spec;
-    if (impl->Sql(probe_req, DialectOf(src.driver)).empty()) {
+    if (impl->Sql(probe_req, internal::DialectFor(src.driver)).empty()) {
       return Status(StatusCode::kInvalidArgument);
     }
   }
@@ -553,7 +565,7 @@ Result<std::unique_ptr<Session>> Session::Create(const Context& ctx,
 }
 
 std::string Session::Sql(const ReadRequest& request) const {
-  return impl_->Sql(request, DialectOf(impl_->spec.source.driver));
+  return impl_->Sql(request, internal::DialectFor(impl_->spec.source.driver));
 }
 
 Results Session::Read(const ReadRequest& request) const {
@@ -582,7 +594,7 @@ Results Session::Read(const ReadRequest& request,
     ResultsAccess::SetStatus(&out, conn.status(), error);
     return out;
   }
-  const std::string sql = s.Sql(request, (*conn)->dialect());
+  const std::string sql = s.Sql(request, internal::DialectFor(src.driver));
   std::vector<internal::Param> params;
   if (request.after.has_value()) {
     internal::Param p;
@@ -672,11 +684,26 @@ Results Session::Read(const ReadRequest& request,
           ok = internal::EpochToNs(rows.real(c), src.time_unit, &ts);
           tf = ok ? (kTimePresent | kTimeEpoch) : kTimeNone;
           break;
-        case ValueType::kText:
-          ok = internal::ParseTimeText(rows.text(c), src.time_offset_minutes,
-                                       src.time_unit, &ts, &tf);
+        case ValueType::kText: {
+          int64_t secs = 0, frac = 0;
+          bool zone = false;
+          switch (rows.time(c, &secs, &frac, &zone)) {
+            case Rows::TimeKind::kValue:
+              ok = internal::WallTimeToNs(secs, frac, zone,
+                                          src.time_offset_minutes, &ts, &tf);
+              break;
+            case Rows::TimeKind::kNoTime:
+              ok = false;
+              break;
+            case Rows::TimeKind::kNotATime:
+              ok = internal::ParseTimeText(rows.text(c),
+                                           src.time_offset_minutes,
+                                           src.time_unit, &ts, &tf);
+              break;
+          }
           if (!ok) tf = kTimeNone;
           break;
+        }
         case ValueType::kBlob:
         case ValueType::kBool:
           ok = false;

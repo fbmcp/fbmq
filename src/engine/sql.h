@@ -15,11 +15,14 @@
 
 namespace fbmq::internal {
 
-// "a" -> "\"a\""; a quote inside is doubled. Rejects NUL with false.
-bool QuoteIdentifier(std::string_view name, std::string* out);
+// "a" -> "\"a\"" (or `a`, [a], as the dialect quotes); the closing quote
+// inside is doubled. Rejects an empty name and NUL with false.
+bool QuoteIdentifier(std::string_view name, const Dialect& dialect,
+                     std::string* out);
 
 // "main.orders" -> "\"main\".\"orders\"". False for an empty part or NUL.
-bool QuoteQualified(std::string_view name, std::string* out);
+bool QuoteQualified(std::string_view name, const Dialect& dialect,
+                    std::string* out);
 
 struct ReadSql {
   // Exactly one of table and query.
@@ -31,7 +34,8 @@ struct ReadSql {
   uint64_t limit = 0;              // 0: none.
 };
 
-// The statement, or "" when a name cannot be quoted.
+// The statement, or "" when a name cannot be quoted, or the query cannot
+// be wrapped in this dialect.
 std::string BuildReadSql(const ReadSql& r, const Dialect& dialect);
 
 // The query without trailing semicolons and spaces, or "" when it does

@@ -37,7 +37,7 @@ fbmq_context_destroy(ctx);
 
 | Group | Functions |
 |---|---|
-| Library | `fbmq_version`, `fbmq_status_name`, `fbmq_has_driver` (`"sqlite"`, `"postgres"`), `fbmq_attest`. |
+| Library | `fbmq_version`, `fbmq_status_name`, `fbmq_has_driver` (`"duckdb"`, `"mysql"`, `"postgres"`, `"sqlite"`, `"sqlserver"`), `fbmq_attest`. |
 | Context and license | `fbmq_context_options_init`, `fbmq_context_create_with`, `fbmq_context_license_info`, `fbmq_verify_license`, `fbmq_context_destroy`. |
 | Filters | `fbmq_filter_all`, `_none`, `_time_range`, `_text`, `_attribute`, `_regex`, `_and`, `_or`, `_not`, `_destroy`. The same signatures as the other fbm readers. Combinators copy their arguments. |
 | Session | `fbmq_source_init`, `fbmq_session_create` (filter, up to 63 tags, up to 4096 probes, raw mode), `fbmq_session_sql`, `fbmq_session_destroy`. |

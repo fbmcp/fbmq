@@ -11,7 +11,7 @@ sequenceDiagram
   participant W as BatchWriter
   C->>S: Read(after, max_rows)
   S->>Q: BuildReadSql(table or query, columns, cursor, limit)
-  Q-->>S: SELECT ... WHERE "id" > ?1 ORDER BY "id" LIMIT n  ($1 for PostgreSQL)
+  Q-->>S: SELECT ... WHERE "id" > ?1 ORDER BY "id" LIMIT n  (as the database writes it)
   S->>D: Open connection, Query(sql, [after])
   loop every row
     D-->>S: typed column values
@@ -36,14 +36,14 @@ sequenceDiagram
 
 - A table: `SELECT <columns or *> FROM <table>`. Every name is quoted ([safety](features/safety.md)).
 - A query: `SELECT * FROM (<query>\n) AS fbmq_q`. The query is checked first: it must start with `SELECT` or `WITH` after comments, and a trailing `;` is removed.
-- With a cursor column, the first read adds `WHERE <cursor> IS NOT NULL ORDER BY <cursor>`, and later reads add `WHERE <cursor> > ?1 ORDER BY <cursor>` (`$1` for PostgreSQL). The cursor value is always a bound parameter.
+- With a cursor column, the first read adds `WHERE <cursor> IS NOT NULL ORDER BY <cursor>`, and later reads add `WHERE <cursor> > ?1 ORDER BY <cursor>` (`$1` for PostgreSQL and DuckDB, `?` for MySQL and SQL Server, and `TOP` instead of `LIMIT` for SQL Server). The cursor value is always a bound parameter.
 - `max_rows` adds `LIMIT n`.
 
 `Session::Sql` returns this text without running it.
 
 ## 2. The rows
 
-The driver opens a connection, sends the statement and hands the rows over one at a time (`src/drivers/sqlite.cc`, `src/drivers/postgres.cc`).
+The driver opens a connection, sends the statement and hands the rows over one at a time (`src/drivers/`).
 For each row it gives the engine each column's type (null, integer, real, text, blob, boolean) and value.
 The PostgreSQL driver fetches the next chunks of rows on a second thread while the engine works on the current one ([performance/postgres.md](performance/postgres.md)).
 Column positions for the time and cursor columns are looked up once, from the column names; a missing one is `InvalidArgument`.

@@ -15,7 +15,7 @@ flowchart LR
   subgraph proc["Caller's process"]
     api["fbmq API<br/>fbmq.h (C++), fbmq_c.h (C)"]
     lib["libfbmq"]
-    drv["Driver<br/>(SQLite, PostgreSQL)"]
+    drv["Driver<br/>(SQLite, PostgreSQL, MySQL,<br/>SQL Server, DuckDB)"]
   end
   lic[("fbmq.lic<br/>or token string")]
   db[("Database<br/>read only")]
@@ -33,8 +33,8 @@ flowchart LR
 |---|---|
 | `include/fbmq/` | The public API. `fbmq.h`: Context, SourceSpec, SessionSpec, Session, ReadRequest, Results, licensing. `record.h`: the record batch. `filter.h`: filters. `status.h`: status codes. `fbmq_c.h`, `types_c.h`: the C API. |
 | `src/engine/` | `session.cc`: Context, Session, the read loop and `BatchWriter`, which turns rows into a batch. `sql.cc`: quoting names and building the SELECT. `filter_compile.cc`: compiling filters. `regex.cc`: PCRE2. |
-| `src/drivers/` | `driver.h`: the `Connection` and `Rows` interfaces every driver implements. `sqlite.cc`: the SQLite driver. `postgres.cc`: the PostgreSQL driver, over libpq. |
-| `src/core/` | `time.cc`: reading a column value as a time. `number.h`: reading numbers the same in every locale. `names.cc`: status names. |
+| `src/drivers/` | `driver.h`: the `Connection` and `Rows` interfaces every driver implements. `sqlite.cc`: the SQLite driver. `postgres.cc`: the PostgreSQL driver, over libpq. `mysql.cc`: the MySQL and MariaDB driver, over MariaDB Connector/C. `sqlserver.cc`: the SQL Server driver, over ODBC. `duckdb.cc`: the DuckDB driver. |
+| `src/core/` | `time.cc`: reading a column value as a time. `number.h`: reading numbers the same in every locale. `names.cc`: status names. `conn_string.cc`: reading MySQL and ODBC connection strings. |
 | `src/license/` | License tokens: Ed25519, the compiled-in public keys, where to find the token. |
 | `src/capi/` | The C API over the C++ API. |
 | `tests/` | GoogleTest tests. |
@@ -60,4 +60,5 @@ flowchart LR
 - fbmq is standalone. It uses no other fbm library; the filter and record shapes are its own.
 - A session holds no connection. Each `Read` opens one, reads, and closes it, so a session can be kept for a long time and used from several threads (`tests/read_test.cc` and `tests/postgres_test.cc` check this under ThreadSanitizer).
 - A driver gives the engine typed values (null, integer, real, text, blob, boolean) one row at a time. Everything else is the engine's, so a record looks the same whatever the database.
+- A driver that holds a date or time as a value may also hand it over as one (`Rows::time`), so the engine need not parse back the text the driver just wrote. `WallTimeToNs` (`src/core/time.cc`) gives the same time and flags as parsing that text. The DuckDB driver does this; the others give text.
 - A read either finishes or reports a status. The cursor in the results is set only when every row read was delivered.

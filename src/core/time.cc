@@ -142,8 +142,8 @@ bool ParseTimeText(std::string_view s, int offset_minutes, TimeUnit unit,
     }
     if (h > 23 || mi > 59 || sec > 60) return false;
   }
-  int64_t offset_s = static_cast<int64_t>(offset_minutes) * 60;
-  uint16_t f = kTimePresent;
+  int64_t offset_s = 0;
+  bool has_zone = false;
   if (p < s.size()) {
     while (p < s.size() && s[p] == ' ') ++p;
     if (p < s.size() && (s[p] == 'Z' || s[p] == 'z')) {
@@ -160,18 +160,25 @@ bool ParseTimeText(std::string_view s, int offset_minutes, TimeUnit unit,
     } else {
       return false;
     }
-    f |= kTimeHasZone;
+    has_zone = true;
     if (p != s.size()) return false;
   }
   const int64_t days = DaysFromCivil(y, mo, d);
   const int64_t secs = days * 86400 + h * 3600 + mi * 60 + sec - offset_s;
-  // Nanoseconds in int64 reach about 292 years either side of 1970.
-  if (secs > std::numeric_limits<int64_t>::max() / 1'000'000'000 - 1 ||
-      secs < std::numeric_limits<int64_t>::min() / 1'000'000'000 + 1) {
-    return false;
-  }
-  *ns = secs * 1'000'000'000 + frac;
-  *flags = f;
+  return WallTimeToNs(secs, frac, has_zone, offset_minutes, ns, flags);
+}
+
+bool WallTimeToNs(int64_t secs, int64_t frac_ns, bool has_zone,
+                  int offset_minutes, int64_t* ns, uint16_t* flags) {
+  // Nanoseconds in int64 reach about 292 years either side of 1970, so a
+  // time far outside them fails here, before anything can overflow.
+  constexpr int64_t kMax = std::numeric_limits<int64_t>::max() / 1'000'000'000 - 1;
+  constexpr int64_t kMin = std::numeric_limits<int64_t>::min() / 1'000'000'000 + 1;
+  if (secs > kMax + 86400 || secs < kMin - 86400) return false;
+  if (!has_zone) secs -= static_cast<int64_t>(offset_minutes) * 60;
+  if (secs > kMax || secs < kMin) return false;
+  *ns = secs * 1'000'000'000 + frac_ns;
+  *flags = has_zone ? (kTimePresent | kTimeHasZone) : kTimePresent;
   return true;
 }
 

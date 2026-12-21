@@ -48,18 +48,40 @@ class Rows {
   virtual std::string exact_text(size_t c) const {
     return std::string(text(c));
   }
+  // A date or time the database holds as a value, which text() shows as
+  // ISO 8601: kValue with `secs` since 1970 and `frac_ns`, and whether
+  // the text ends in 'Z'. The engine then need not parse the text back.
+  // kNotATime for any other value, which the engine reads from its text;
+  // kNoTime for a value the text of which is no time ("infinity").
+  enum class TimeKind : uint8_t { kNotATime, kValue, kNoTime };
+  virtual TimeKind time(size_t c, int64_t* secs, int64_t* frac_ns,
+                        bool* has_zone) const {
+    (void)c, (void)secs, (void)frac_ns, (void)has_zone;
+    return TimeKind::kNotATime;
+  }
 };
 
 // How a database writes SQL.
 struct Dialect {
-  // The placeholder for parameter n (from 1): "?1", "$1", ...
+  // The placeholder for parameter n (from 1): "?1", "$1", "?".
   std::string (*placeholder)(int n);
+  // How a name is quoted: `"a"`, `` `a` `` or `[a]`. A closing character
+  // inside the name is doubled.
+  char quote_open = '"';
+  char quote_close = '"';
+  // SQL Server: "SELECT TOP (n)" instead of "LIMIT n", and no WITH inside
+  // the derived table a query is wrapped in.
+  bool top = false;
 };
+
+// The dialect of a driver ("postgres", "sqlite", "duckdb", "mysql",
+// "sqlserver"), whether or not this build has it. The one place that says
+// how each database writes SQL.
+const Dialect& DialectFor(std::string_view driver);
 
 class Connection {
  public:
   virtual ~Connection() = default;
-  virtual const Dialect& dialect() const = 0;
   // Runs one read-only statement. A statement that could write, or more
   // than one statement, is refused. A failure sets *error to the
   // database's message.
@@ -73,6 +95,12 @@ Result<std::unique_ptr<Connection>> OpenSqlite(std::string_view path,
                                                std::string* error);
 Result<std::unique_ptr<Connection>> OpenPostgres(std::string_view conninfo,
                                                  std::string* error);
+Result<std::unique_ptr<Connection>> OpenSqlServer(std::string_view conn,
+                                                  std::string* error);
+Result<std::unique_ptr<Connection>> OpenMysql(std::string_view conn,
+                                              std::string* error);
+Result<std::unique_ptr<Connection>> OpenDuckdb(std::string_view path,
+                                               std::string* error);
 
 }  // namespace fbmq::internal
 

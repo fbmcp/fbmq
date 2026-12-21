@@ -58,7 +58,8 @@ typedef enum fbmq_time_unit {
 FBMQ_API const char* fbmq_version(void);
 FBMQ_API const char* fbmq_status_name(fbmq_status status);
 FBMQ_API int fbmq_attest(const uint8_t nonce[32], uint8_t out_mac[64]);
-/* 1 when this build has the driver ("sqlite", "postgres"). */
+/* 1 when this build has the driver ("duckdb", "mysql", "postgres", "sqlite",
+ * "sqlserver"). */
 FBMQ_API int fbmq_has_driver(const char* name);
 
 typedef struct fbmq_context_options {

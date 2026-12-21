@@ -19,6 +19,13 @@ namespace fbmq::internal {
 bool ParseTimeText(std::string_view text, int offset_minutes, TimeUnit unit,
                    int64_t* ns, uint16_t* flags);
 
+// A time the database holds as a value rather than text: `secs` since
+// 1970 plus `frac_ns`, from 0 to 999,999,999. A time without a zone is
+// `offset_minutes` east of UTC, as in ParseTimeText; the result is the same
+// as parsing the time's text. False when it is out of range.
+bool WallTimeToNs(int64_t secs, int64_t frac_ns, bool has_zone,
+                  int offset_minutes, int64_t* ns, uint16_t* flags);
+
 // A number of `unit` since 1970, in ns. False on overflow.
 bool EpochToNs(int64_t value, TimeUnit unit, int64_t* ns);
 // Seconds (or another unit) with a fraction. False when out of range.

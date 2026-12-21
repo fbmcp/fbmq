@@ -43,7 +43,8 @@ inline constexpr int kVersionPatch = 0;
 
 FBMQ_API std::string_view Version();
 
-// The drivers this build has, for example {"postgres", "sqlite"}.
+// The drivers this build has, for example {"duckdb", "mysql", "postgres",
+// "sqlite", "sqlserver"}.
 FBMQ_API std::vector<std::string> Drivers();
 
 // ---------------------------------------------------------------------------
@@ -131,14 +132,24 @@ enum class TimeUnit : uint8_t { kSeconds, kMilliseconds, kMicroseconds,
 
 // Where the rows come from.
 struct SourceSpec {
-  // The driver: "sqlite" or "postgres".
+  // The driver: "duckdb", "mysql" (MySQL and MariaDB), "postgres",
+  // "sqlite" or "sqlserver".
   std::string driver;
   // How to reach the database.
   //   sqlite: the path of the database file. It is opened read-only.
   //   postgres: a libpq connection string ("host=db dbname=shop
   //     user=reader" or "postgresql://reader@db/shop"). Every read runs in
-  //     a read-only transaction. libpq fills what it leaves out from the
-  //     PG* environment variables and ~/.pgpass.
+  //     a read-only transaction. It must set host (or hostaddr), and may
+  //     not set service, servicefile or passfile: libpq reads no
+  //     ~/.pgpass and no service file. libpq still fills other settings
+  //     it leaves out from the PG* environment variables.
+  //   duckdb: the path of the database file. It is opened read-only, with
+  //     no access to other files or URLs.
+  //   mysql: "host=db port=3306 user=reader password=... database=shop".
+  //     Every read runs in a read-only transaction.
+  //   sqlserver: ODBC settings without a driver
+  //     ("Server=db,1433;Database=shop;UID=reader;PWD=..."). SQL Server
+  //     cannot refuse writes: use a read-only login.
   std::string connection;
 
   // Exactly one of `table` and `query`.
@@ -148,7 +159,9 @@ struct SourceSpec {
   // With `table`: the columns to read, in order. Empty: every column.
   std::vector<std::string> columns;
   // One read-only SELECT (or WITH ... SELECT) statement. fbmq refuses
-  // anything that writes and anything after the first statement.
+  // anything that writes and anything after the first statement, except
+  // with sqlserver, where the login must be read-only (and a query may not
+  // start with WITH).
   std::string query;
 
   // A column holding the row's time. Empty: records have no time.

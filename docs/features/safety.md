@@ -1,11 +1,12 @@
 # Safety
 
-A source config usually comes from somewhere else, such as a workflow file. fbmq treats it as untrusted: nothing in it may change the database or run more than the one read.
+A source config usually comes from somewhere else, such as a workflow file. fbmq treats it as untrusted: nothing in it may change the database or run more than the one read. SQL Server is the exception: there the login must be read-only ([below](#sql-server)).
 
 ## Names are quoted
 
 Table and column names are never pasted into SQL as they are (`src/engine/sql.cc`).
 Each name is put in double quotes, and a double quote inside it is doubled: `we"ird` becomes `"we""ird"`.
+MySQL quotes with backticks and SQL Server with brackets, the same way: the closing quote inside a name is doubled (`DialectFor`).
 A dot splits a schema from a table, and each part is quoted on its own.
 An empty name or a name with a NUL byte is refused.
 So the table name `x; DROP TABLE t; --` reads the table of that name, and fails if there is none.
@@ -14,7 +15,7 @@ SQLite reads a double-quoted name that matches no column as a string constant. f
 
 ## The cursor is a parameter
 
-The cursor value is bound with `?1`, never written into the SQL, whatever its text.
+The cursor value is bound as a parameter (`?1`, `$1` or `?`), never written into the SQL, whatever its text.
 
 ## Queries
 
@@ -42,3 +43,21 @@ A read-only transaction still lets a query call functions that act outside the d
 Connect with a role that may only read the tables it needs.
 
 `tests/postgres_test.cc` checks each refusal, and that the table and a sequence are unchanged afterwards.
+
+## DuckDB
+
+The DuckDB driver opens the file read-only, turns external access off (no `read_csv`, `read_parquet`, `ATTACH` or `COPY` of other files or URLs), turns automatic extension loading off, and locks the configuration so no `SET` turns these back on.
+DuckDB splits the text itself, and the read must be exactly one statement of type SELECT ([duckdb.md](duckdb.md)).
+
+## MySQL and MariaDB
+
+The MySQL driver runs the read inside `START TRANSACTION READ ONLY`, after `SET SESSION TRANSACTION READ ONLY`: the server refuses `INSERT`, `UPDATE`, `DELETE`, `CREATE` and `SELECT ... FOR UPDATE`.
+The statement is a server-side prepared statement, which holds exactly one statement.
+The connection takes only known settings: none can run SQL when connecting, load a plugin or read an option file, and `LOAD DATA LOCAL` is off ([mysql.md](mysql.md)).
+
+## SQL Server
+
+**The SQL Server driver does not keep a query from writing.** SQL Server has no read-only transaction, and a request may hold several statements. Use a login that may only read.
+The rollback at the end of a read is no protection, since a query can send its own `COMMIT`. Table reads are safe: fbmq writes their `SELECT` itself ([sqlserver.md](sqlserver.md)).
+
+`tests/drivers_test.cc` checks the DuckDB, MySQL, MariaDB and SQL Server refusals, and that the data is unchanged afterwards.

@@ -4,8 +4,8 @@ A `SourceSpec` (`include/fbmq/fbmq.h:132`) says where the rows come from.
 
 | Field | Meaning |
 |---|---|
-| `driver` | The database kind: `sqlite` or `postgres`. `Drivers()` lists the drivers built in. An unknown name is `NotFound`. |
-| `connection` | How to reach the database. `sqlite`: the path of the database file. `postgres`: a libpq connection string. |
+| `driver` | The database kind: `duckdb`, `mysql` (MySQL and MariaDB), `postgres`, `sqlite` or `sqlserver`. `Drivers()` lists the drivers built in. An unknown name is `NotFound`. |
+| `connection` | How to reach the database. `sqlite`, `duckdb`: the path of the database file. `postgres`: a libpq connection string. `mysql`: `key=value` settings. `sqlserver`: ODBC settings. |
 | `table` | A table to read. Dots separate a schema from the table (`main.orders`). |
 | `columns` | With `table`: the columns to read, in this order. Empty: every column. |
 | `query` | One read-only `SELECT` or `WITH ... SELECT` statement, instead of a table. |
@@ -23,6 +23,9 @@ Exactly one of `table` and `query` is set; `columns` goes with `table` only.
 |---|---|---|
 | `sqlite` | A file path. | Opened read-only. Built when `FBMQ_WITH_SQLITE` is on (the default). |
 | `postgres` | A libpq connection string, `host=db.example port=5432 dbname=shop user=reader` or `postgresql://reader@db.example/shop`. | Every read runs in a read-only transaction. Built when `FBMQ_WITH_POSTGRES` is on (the default). See [postgres.md](postgres.md). |
+| `duckdb` | A file path. | Opened read-only, with no access to other files or URLs. Built when `FBMQ_WITH_DUCKDB` is on (the default). See [duckdb.md](duckdb.md). |
+| `mysql` | `host=db.example port=3306 user=reader password=... database=shop` | MySQL and MariaDB. Every read runs in a read-only transaction. Built when `FBMQ_WITH_MYSQL` is on (the default). See [mysql.md](mysql.md). |
+| `sqlserver` | `Server=db.example,1433;Database=shop;UID=reader;PWD=...` | Over ODBC. **Read-only only with a read-only login.** Built when `FBMQ_WITH_SQLSERVER` is on (the default). See [sqlserver.md](sqlserver.md). |
 
 ## Tables and queries
 

@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -32,10 +33,6 @@
 namespace fbmq::internal {
 
 namespace {
-
-std::string DollarPlaceholder(int n) { return "$" + std::to_string(n); }
-
-const Dialect kPostgresDialect{&DollarPlaceholder};
 
 // The settings every read runs with: times in UTC and ISO form, exact
 // floats, bytea as hex, UTF-8 text, and nothing that writes.
@@ -260,7 +257,6 @@ class PgConnection final : public Connection {
   explicit PgConnection(PGconn* conn) : conn_(conn) {}
   ~PgConnection() override { PQfinish(conn_); }
 
-  const Dialect& dialect() const override { return kPostgresDialect; }
 
   Result<std::unique_ptr<Rows>> Query(std::string_view sql,
                                       std::span<const Param> params,
@@ -307,7 +303,57 @@ class PgConnection final : public Connection {
 Result<std::unique_ptr<Connection>> OpenPostgres(std::string_view conninfo,
                                                  std::string* error) {
   const std::string info(conninfo);
-  PGconn* conn = PQconnectdb(info.c_str());
+  // The connection string must say where to connect, and libpq must not
+  // read passwords or settings from files of this machine: a host program
+  // that checks the string against an allow-list then sees what is used.
+  char* parse_error = nullptr;
+  PQconninfoOption* options = PQconninfoParse(info.c_str(), &parse_error);
+  if (options == nullptr) {
+    error->assign(parse_error != nullptr ? Message(parse_error)
+                                         : std::string("out of memory"));
+    if (parse_error != nullptr) PQfreemem(parse_error);
+    return Status(StatusCode::kInvalidArgument);
+  }
+  std::vector<const char*> keys;
+  std::vector<const char*> values;
+  bool has_host = false;
+  bool knows_servicefile = false;  // libpq 18 and later.
+  for (const PQconninfoOption* o = options; o->keyword != nullptr; ++o) {
+    if (std::string_view(o->keyword) == "servicefile") knows_servicefile = true;
+    if (o->val == nullptr || o->val[0] == '\0') continue;
+    const std::string_view key = o->keyword;
+    if (key == "service" || key == "servicefile" || key == "passfile") {
+      error->assign("the connection string may not set " + std::string(key));
+      PQconninfoFree(options);
+      return Status(StatusCode::kInvalidArgument);
+    }
+    if (key == "host" || key == "hostaddr") has_host = true;
+    keys.push_back(o->keyword);
+    values.push_back(o->val);
+  }
+  if (!has_host) {
+    error->assign("the connection string must set host");
+    PQconninfoFree(options);
+    return Status(StatusCode::kInvalidArgument);
+  }
+#ifdef _WIN32
+  constexpr const char* kNoFile = "NUL";
+#else
+  constexpr const char* kNoFile = "/dev/null";
+#endif
+  // No ~/.pgpass and no service file: an empty file for each. Before
+  // libpq 18 a service file is read only for a service, which the string
+  // may not name (PGSERVICE in the environment still can).
+  keys.push_back("passfile");
+  values.push_back(kNoFile);
+  if (knows_servicefile) {
+    keys.push_back("servicefile");
+    values.push_back(kNoFile);
+  }
+  keys.push_back(nullptr);
+  values.push_back(nullptr);
+  PGconn* conn = PQconnectdbParams(keys.data(), values.data(), 0);
+  PQconninfoFree(options);
   if (conn == nullptr) {
     error->assign("out of memory");
     return Status(StatusCode::kSourceError);

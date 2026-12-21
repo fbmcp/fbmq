@@ -24,10 +24,6 @@ namespace fbmq::internal {
 
 namespace {
 
-std::string SqlitePlaceholder(int n) { return "?" + std::to_string(n); }
-
-const Dialect kSqliteDialect{&SqlitePlaceholder};
-
 bool OnlySpaceOrComments(const char* p) {
   while (*p != '\0') {
     const char c = *p;
@@ -160,8 +156,6 @@ class SqliteConnection final : public Connection {
  public:
   explicit SqliteConnection(sqlite3* db) : db_(db) {}
   ~SqliteConnection() override { sqlite3_close_v2(db_); }
-
-  const Dialect& dialect() const override { return kSqliteDialect; }
 
   Result<std::unique_ptr<Rows>> Query(std::string_view sql,
                                       std::span<const Param> params,

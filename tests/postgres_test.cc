@@ -350,6 +350,22 @@ TEST(PostgresTest, ErrorsCarryTheServerMessage) {
   EXPECT_FALSE(r.error().empty());
 }
 
+TEST(PostgresTest, TheConnectionMustNameItsHostAndUsesNoFiles) {
+  TestPg db("CREATE TABLE t (a int);");
+  Context ctx;
+  SessionSpec spec = db.Spec("t");
+  for (const char* bad :
+       {"dbname=x user=fbmq", "host=db service=prod", "host=db passfile=/tmp/p",
+        "postgresql:///x?user=fbmq"}) {
+    spec.source.connection = bad;
+    Results r = MustCreate(ctx, spec)->Read();
+    EXPECT_NE(r.status().code(), StatusCode::kOk) << bad;
+    EXPECT_FALSE(r.error().empty()) << bad;
+  }
+  spec.source.connection = "host=db port=1 user=fbmq dbname=x 'unbalanced";
+  EXPECT_NE(MustCreate(ctx, spec)->Read().status().code(), StatusCode::kOk);
+}
+
 TEST(PostgresTest, OneSessionReadsFromSeveralThreads) {
   TestPg db(
       "CREATE TABLE n (i int, s text);"
