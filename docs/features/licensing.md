@@ -1,64 +1,64 @@
-# Licensing
+# Offline Licensing and Runtime Attestation
 
-fbmq reads only with a valid license.
-The token is checked once, when the `Context` is made, and the cached result is checked again (in constant time) by `Session::Create` and `Session::Read`.
-The code is in `src/license/`; tokens are issued by the `fbmcp-l` tool.
+Implemented in `src/license/license.h`, `src/license/license.cc`, `src/license/ed25519_verify.cc`, and `src/license/pubkeys.generated.h`.
 
-## The token
+## Token Format (`FBM1`)
 
-```
-FBM1.<base64url(payload JSON)>.<base64url(Ed25519 signature)>
-```
+`fbmq` verifies offline Ed25519-signed license tokens formatted as three dot-separated parts:
 
-The signature covers `FBM1.<payload>`. The payload holds `v` (1), `kid` (which public key), `jti` (license id), `product` (must be `fbmq`), `customer`, `iat`, `nbf`, `exp` (0: perpetual), `warn_days`, `grace_days` and `max_major`.
-Ed25519 and SHA-512 are implemented in `src/license/ed25519_verify.cc`, with no external crypto library.
-
-## Where fbmq looks
-
-The first of these that is set wins (`ResolveAndVerify`, `src/license/license.cc:762`):
-
-1. `ContextOptions::license_text` (C: `fbmq_context_options.license_text`): the token itself.
-2. `ContextOptions::license_path`: a file holding the token.
-3. The environment variable `FBMQ_LICENSE`: the token.
-4. The environment variable `FBMQ_LICENSE_FILE`: a file.
-5. A file named `fbmq.lic`, in this order: the current folder; the folder of the fbmq library; the folder of the executable (macOS); `/etc/fbm/fbmq.lic` (POSIX); `%ProgramData%\fbm\fbmq.lic` (Windows).
-
-A license file larger than 16 KB is ignored.
-
-## Checks, in order
-
-`VerifyToken` (`license.cc:639`) gives one `LicenseState`:
-
-| State | When |
-|---|---|
-| `kMissing` | No token found, or an empty one. |
-| `kInvalidFormat` | Not `FBM1.x.y`, bad base64url, bad JSON, or a missing field. |
-| `kUnknownKey` | No compiled-in public key has this `kid`. |
-| `kInvalidSignature` | The signature does not verify. |
-| `kRevoked` | The `jti` is on the compiled-in revocation list. |
-| `kWrongProduct` | `product` is not `fbmq` (a token for another product is refused). |
-| `kUnsupportedVersion` | fbmq's major version is above `max_major`. |
-| `kClockSkew` | The clock is more than one day before the build time or before `iat`. |
-| `kNotYetValid` | Before `nbf`. |
-| `kExpired` | After `exp` plus `grace_days`. |
-| `kGracePeriod` | After `exp`, within `grace_days`. Still usable. |
-| `kExpiringSoon` | Within `warn_days` of `exp`. Still usable. |
-| `kValid` | Usable. |
-
-Unusable states make `Session::Create` and `Read` fail with status `LicenseMissing`, `LicenseInvalid` or `LicenseExpired`. A license that expires while the process runs stops working at the end of its grace period.
-
-## Reading the state
-
-```cpp
-fbmq::LicenseInfo info = ctx.license_info();   // state, usable, expires_at, customer, license_id, ...
-fbmq::LicenseInfo other = fbmq::VerifyLicense(token);  // check a token without a Context
+```text
+FBM1.<base64url(payload_json)>.<base64url(ed25519_signature_64_bytes)>
 ```
 
-C: `fbmq_context_license_info(ctx, &info)` and `fbmq_verify_license(token, &info)`, where `info.size = sizeof(info)` is set by the caller.
+The Ed25519 signature covers `FBM1.<base64url(payload_json)>` and is verified against the compiled-in production public keys in `src/license/pubkeys.generated.h` (stored XOR-masked at compile time via `BuildMaskedKeys`).
 
-## Keys and builds
+Required and supported JSON payload fields (`ParsedPayload`):
+- `v`: Must be `1`.
+- `kid`: Non-blank key identifier matching an embedded public key.
+- `jti`: Non-blank license ID (checked against `kRevokedJtis`).
+- `product`: Must equal `"fbmq"`.
+- `customer`: Non-blank customer string.
+- `iat`: Issued-at UTC epoch seconds (`> 0`).
+- `nbf`: Not-before UTC epoch seconds (`>= 0`).
+- `exp`: Expiration UTC epoch seconds (`0` for perpetual).
+- `warn_days`: Warning window before `exp` (defaults to `30`, `>= 0`).
+- `grace_days`: Grace window after `exp` (defaults to `14`, `>= 0`).
+- `max_major`: Maximum supported major version (`>= 0`; must be `>= kVersionMajor`, currently `4`).
 
-- Public keys are compiled in from `src/license/pubkeys.generated.h`, which `fbmcp-l export-pubkeys` writes. Every build, test builds included, trusts only these real keys. No build trusts fbmcp-l's test keys.
-- The tests need a real license. `tests/CMakeLists.txt` takes `FBMQ_LICENSE` at configure time (CI: the `FBMQ_LICENSE` GitHub secret) and passes it as `FBMQ_LICENSE`.
-- `tests/license_test.cc` reads the test key from `testdata/license/vectors.json` (`testPublicKeyHex`) and gives it to the verifier itself. `testdata/license/expired.lic` is a real license that expired in January 2026.
-- `FBMQ_BUILD_EPOCH` (the configure time by default) is the floor for the clock-skew check.
+## License Discovery Order
+
+When constructing `fbmq::Context(ContextOptions)`, `ResolveAndVerify` checks sources in strict order (reading at most `kMaxLicenseFileBytes = 16384` bytes from any file):
+
+1. `ContextOptions::license_text` (raw token string)
+2. `ContextOptions::license_path` (explicit file path; returns `kMissing` if unreadable)
+3. `FBMQ_LICENSE` environment variable (raw token string)
+4. `FBMQ_LICENSE_FILE` environment variable (file path; returns `kMissing` if unreadable)
+5. Standard candidate paths (`DefaultCandidatePaths`):
+   - `./fbmq.lic` (current working directory)
+   - `<directory of libfbmq>/fbmq.lic` (via `dladdr` on Unix or `GetModuleFileNameW` on Windows)
+   - `<directory of executable>/fbmq.lic` (macOS via `_NSGetExecutablePath`)
+   - `/etc/fbm/fbmq.lic` (Unix) or `%ProgramData%\fbm\fbmq.lic` (Windows)
+
+## License States and Runtime Enforcement
+
+`VerifyToken` evaluates checks in order and maps to `LicenseState` and `StatusCode`:
+
+| `LicenseState` | `usable` | `StatusCode` | Condition |
+| --- | --- | --- | --- |
+| `kValid` | `true` | `kOk` | Valid perpetual or before warning window |
+| `kExpiringSoon` | `true` | `kOk` | `now >= exp - warn_days * 86400` and `now < exp` |
+| `kGracePeriod` | `true` | `kOk` | `now >= exp` and `now < exp + grace_days * 86400` |
+| `kMissing` | `false` | `kLicenseMissing` | No license found or blank token |
+| `kExpired` | `false` | `kLicenseExpired` | `now >= grace_end` |
+| `kInvalidFormat`, `kUnknownKey`, `kInvalidSignature`, `kRevoked`, `kWrongProduct`, `kUnsupportedVersion`, `kClockSkew`, `kNotYetValid` | `false` | `kLicenseInvalid` | Format, key, signature, revocation, product, version, clock-skew, or `nbf` failure |
+
+Clock-skew detection rejects tokens if `now < build_epoch_unix - 86400` (where `FBMQ_BUILD_EPOCH` is set at CMake configure time) or `now < iat - 86400`.
+
+`Context` caches the verification result; `Session::Create` and `Session::Read` call `CheckCachedLicense`, which performs an O(1) check against `initially_usable` and `CurrentUnixSeconds() >= grace_end`.
+
+## Runtime Attestation (`fbmq_attest`)
+
+`fbmq_attest(const uint8_t nonce[32], uint8_t out_mac[64])` (backed by `fbmq::license::Attest`):
+1. Decodes an embedded Ed25519 self-test public key and signature, verifies the valid empty-message signature passes, flips bit 0 of the signature, and verifies the tampered signature fails.
+2. Unmasks the primary embedded public key (`DefaultPublicKeys()[0]`).
+3. Computes `SHA-512("FBMATTEST1|fbmq|" + version + "|" + nonce[32] + pubkey[32])` into `out_mac[64]`.

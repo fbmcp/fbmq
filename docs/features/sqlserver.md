@@ -1,67 +1,45 @@
-# The SQL Server driver
+# SQL Server Driver
 
-`driver = "sqlserver"` reads from Microsoft SQL Server through ODBC (`src/drivers/sqlserver.cc`). It is tested with SQL Server 2022 and FreeTDS.
-Build it with `FBMQ_WITH_SQLSERVER` (on by default); it needs unixODBC and an ODBC driver for SQL Server at run time: FreeTDS (`brew install freetds`, `apt install tdsodbc`), or Microsoft's ODBC Driver 18 (not tested).
+Implemented in `src/drivers/sqlserver.cc` and enabled by default via `-DFBMQ_WITH_SQLSERVER=ON` (defines `FBMQ_WITH_SQLSERVER`). Links against ODBC (`unixODBC` on Unix, system ODBC on Windows).
 
-```cpp
-fbmq::SourceSpec src{
-    .driver = "sqlserver",
-    .connection = "Server=db.example,1433;Database=shop;UID=reader;PWD=...",
-    .table = "dbo.orders",
-    .time_column = "created_at",
-    .cursor_column = "id",
-};
-```
+## Driver Selection and Connection String
 
-## Read-only is up to the login
+- **Driver name:** `"sqlserver"`
+- **ODBC driver selection:** Uses the `FBMQ_SQLSERVER_ODBC_DRIVER` environment variable when set and non-empty; otherwise uses the build-time default `FBMQ_SQLSERVER_ODBC_DRIVER_DEFAULT` (the discovered `tdsodbc` library path, or `"FreeTDS"` if not found at configure time).
+- **`SourceSpec::connection`:** Semicolon-delimited ODBC key-value settings parsed by `ParseOdbc` (`{...}` bracing with `}}` escaping).
+- **Allowed keys (case-insensitive, no duplicates):**
+  `server`, `port`, `database`, `uid`, `pwd`, `encrypt`, `trustservercertificate`, `tds_version`, `app`, `applicationintent`, `logintimeout`.
+  - `server` is required. A leading `tcp:` / `TCP:` prefix on `server` is stripped for FreeTDS compatibility.
+  - Keys such as `driver`, `dsn`, `filedsn`, and `savefile` are rejected with `StatusCode::kInvalidArgument`.
+- **Login handling:** Connects with `SQLDriverConnectW` (`SQL_DRIVER_NOPROMPT`) and a default 15-second `SQL_ATTR_LOGIN_TIMEOUT`. Both the UTF-8 and UTF-16 connection strings are zero-filled in memory immediately after `SQLDriverConnectW` returns.
 
-**fbmq cannot keep a SQL Server query from writing.** SQL Server has no read-only transaction, and one request may hold more than one statement. So:
+## Read-Only Limitation
 
-- Connect with a login that may only read: a user in `db_datareader` only, or with `SELECT` granted on the tables it needs and nothing else.
-- Do not count on the rollback. fbmq reads in a transaction that it rolls back, but a query can send its own `COMMIT`, and then its writes stay.
+SQL Server does not provide a read-only transaction mode, and a single SQL Server request can contain multiple statements or an explicit `COMMIT`.
 
-Table reads are safe whatever the login: fbmq writes the `SELECT` itself, and names are quoted.
+- `fbmq` sets `SQL_ATTR_ACCESS_MODE = SQL_MODE_READ_ONLY`, disables autocommit (`SQL_AUTOCOMMIT_OFF`), and calls `SQLEndTran(..., SQL_ROLLBACK)` on disconnect.
+- Because a query could still issue its own `COMMIT`, **callers must use a read-only SQL Server login**.
+- SQL dialect uses `[...]` bracket quoting, `?` parameter placeholders, and `SELECT TOP (n)` instead of `LIMIT n`. Queries starting with `WITH` are rejected because SQL Server does not permit CTEs inside derived tables.
 
-## Connection
+## Query Execution and Type Handling
 
-`connection` is ODBC settings, `key=value` separated by `;`. A value in braces may hold anything; `}}` is a brace.
+- Executes statements via `SQLExecDirectW` after converting SQL to UTF-16 (`SQLWCHAR`). Rejects queries with `SQLNumResultCols == 0` (`StatusCode::kInvalidArgument`).
+- Fetches rows forward-only with `SQLFetch` and reads columns via `SQLGetData` (streaming long `SQL_C_WCHAR` and `SQL_C_BINARY` values in 32 KiB chunks).
+- On early stop, `~OdbcRows()` calls `SQLCancel` before freeing the statement handle.
 
-| Key | Meaning |
-|---|---|
-| `Server` | Required. `host`, `host,port`, `tcp:host,port` or `host\instance`. |
-| `Port` | Default 1433. |
-| `Database`, `UID`, `PWD` | The database and the login. |
-| `Encrypt`, `TrustServerCertificate`, `TDS_Version`, `ApplicationIntent`, `App`, `LoginTimeout` | Passed to the ODBC driver. |
+| ODBC SQL Type | `ValueType` | Notes |
+| --- | --- | --- |
+| `SQL_TINYINT`, `SQL_SMALLINT`, `SQL_INTEGER`, `SQL_BIGINT` | `kInteger` | Fetched as `SQL_C_SBIGINT` |
+| `SQL_BIT` | `kBool` | Fetched as `SQL_C_BIT` -> `"t"` / `"f"` |
+| `SQL_REAL`, `SQL_FLOAT`, `SQL_DOUBLE` | `kReal` | Fetched as `SQL_C_DOUBLE`; `SQL_REAL` displays shortest `float` digits while `exact_text()` uses full `double` digits for cursor comparison |
+| `SQL_DECIMAL`, `SQL_NUMERIC` | `kReal` | Fetched as wide text; leading `.` / `-.` normalized to `0.` / `-0.` |
+| `SQL_TYPE_TIMESTAMP`, `SQL_TIMESTAMP` | `kText` | Fetched as `SQL_C_TYPE_TIMESTAMP`, formatted as ISO 8601 `YYYY-MM-DDTHH:MM:SS[.frac]` with column scale digits |
+| `SQL_TYPE_DATE`, `SQL_DATE` | `kText` | Fetched as `SQL_C_TYPE_DATE`, formatted as `YYYY-MM-DD` |
+| `SQL_SS_TIMESTAMPOFFSET` (-155) | `kText` | Fetched as text; normalized to ISO 8601 (`T` separator, no space before offset) |
+| `SQL_BINARY`, `SQL_VARBINARY`, `SQL_LONGVARBINARY` | `kBlob` | Fetched as raw `SQL_C_BINARY` bytes |
+| All other types (including `SQL_SS_TIME2` -154, `VARCHAR`, `NVARCHAR`) | `kText` | Fetched as `SQL_C_WCHAR` and converted from UTF-16 to UTF-8 |
 
-`Driver`, `DSN`, `FILEDSN`, `SAVEFILE` and any other key are refused: fbmq picks the driver, and no setting may make unixODBC load a library or read or write a file.
-The driver is the one named by the `FBMQ_SQLSERVER_ODBC_DRIVER` environment variable (a name from `odbcinst.ini` or a library path), else FreeTDS's library found at build time, else the driver registered as `FreeTDS`.
-
-## Names and queries
-
-Names are quoted with brackets: `[dbo].[orders]`. A row limit is `SELECT TOP (n)`.
-A query is wrapped in a derived table for the cursor, so SQL Server's rules for one apply:
-
-- No `WITH` at the start: fbmq refuses it. Use a view, or a subquery.
-- No `ORDER BY`, unless the query has `TOP`.
-- Every column has a name: `count(*) AS n`.
-
-## Cursor
-
-Prefer an id or a time column as the cursor. A text cursor works on `NVARCHAR` columns, and on `VARCHAR` columns whose values are ASCII.
-With other characters in a `VARCHAR` column, SQL Server can compare the cursor in another order than it sorts the column, and rows can be missed.
-
-## Types
-
-| SQL Server type | Kind | Attribute |
-|---|---|---|
-| `tinyint`, `smallint`, `int`, `bigint` | integer | `42` |
-| `bit` | boolean | `true`, `false` |
-| `real`, `float` | real | the shortest exact form |
-| `decimal`, `numeric`, `money` | real | exact, with its scale |
-| `binary`, `varbinary`, `image` | blob | hex |
-| `datetime`, `datetime2`, `smalldatetime` | text | `2026-11-29T10:00:01.123`, as many fraction digits as the type has |
-| `datetimeoffset` | text | `2026-11-29T10:00:01.123+02:00` |
-| `date` | text | `2026-11-29` |
-| everything else (`nvarchar`, `varchar`, `uniqueidentifier`, `xml`, `time`) | text | the text, as UTF-8 |
-
-`datetime` and `datetime2` have no zone: they are read in `time_offset_minutes`.
+Cursor parameter binding:
+- `kInteger` -> `SQL_C_SBIGINT` / `SQL_BIGINT`.
+- `kReal` -> `SQL_C_CHAR` / `SQL_VARCHAR`.
+- `kText` -> ASCII strings bind as `SQL_C_CHAR` / `SQL_VARCHAR` (preserving `VARCHAR` collation order); non-ASCII strings bind as UTF-16 `SQL_C_WCHAR` / `SQL_WVARCHAR`.

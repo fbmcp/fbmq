@@ -1,59 +1,50 @@
-# The MySQL and MariaDB driver
+# MySQL and MariaDB Driver
 
-`driver = "mysql"` reads from MySQL and MariaDB through MariaDB Connector/C (`src/drivers/mysql.cc`). It is tested with MySQL 8.4 and MariaDB 11.
-Build it with `FBMQ_WITH_MYSQL` (on by default); it needs MariaDB Connector/C (`brew install mariadb-connector-c`, `apt install libmariadb-dev`).
+Implemented in `src/drivers/mysql.cc` and enabled by default via `-DFBMQ_WITH_MYSQL=ON` (defines `FBMQ_WITH_MYSQL`). Links against MariaDB Connector/C (`libmariadb`).
 
-```cpp
-fbmq::SourceSpec src{
-    .driver = "mysql",
-    .connection = "host=db.example port=3306 user=reader password=... database=shop",
-    .table = "orders",
-    .time_column = "created_at",
-    .cursor_column = "id",
-};
-```
+## Connection and Security Rules
 
-## Connection
+- **Driver name:** `"mysql"` (connects to both MySQL and MariaDB servers).
+- **`SourceSpec::connection`:** Space-separated key-value pairs parsed by `ParseKeyValues` (single-quoted values support `\'` and `\\`).
+- **Allowed keys (case-insensitive, no duplicates):**
+  `host`, `port`, `user`, `password`, `database`, `ssl-mode`, `ssl-ca`, `connect-timeout`.
+  - `host` is required and must be non-empty.
+  - `port` must be an integer in `0..65535`.
+  - `connect-timeout` defaults to `15` seconds.
+  - `ssl-mode` defaults to `"preferred"` and accepts `"preferred"`, `"required"`, or `"verify-identity"`. `"required"` and `"verify-identity"` enable `MYSQL_OPT_SSL_ENFORCE`; `"verify-identity"` also enables `MYSQL_OPT_SSL_VERIFY_SERVER_CERT`. `ssl-ca` sets `MYSQL_OPT_SSL_CA`.
+- **Client options:**
+  - Disables `MYSQL_OPT_LOCAL_INFILE` (`0`) so a server cannot request local files.
+  - Sets character set to `utf8mb4`.
+  - Connects with client flags `0` (no `CLIENT_MULTI_STATEMENTS`, no `CLIENT_LOCAL_FILES`, no option files read).
+- **Read-only session setup:**
+  ```sql
+  SET SESSION time_zone = '+00:00'
+  SET SESSION TRANSACTION READ ONLY
+  START TRANSACTION READ ONLY
+  ```
 
-`connection` is `key=value` settings separated by spaces. A value in single quotes may hold spaces; `\'` and `\\` stand for a quote and a backslash.
+## Prepared Statement Execution and Streaming
 
-| Key | Meaning |
-|---|---|
-| `host` | Required. A host name or address. |
-| `port` | Default 3306. |
-| `user`, `password`, `database` | The login and the database. |
-| `ssl-mode` | `preferred` (the default), `required` (TLS, any certificate) or `verify-identity` (TLS, a certificate for `host`). |
-| `ssl-ca` | A CA file for `verify-identity`. |
-| `connect-timeout` | Seconds, default 15. |
+- Uses server-side prepared statements (`mysql_stmt_init`, `mysql_stmt_prepare`, `mysql_stmt_execute`), which restrict execution to a single statement.
+- Dialect uses backtick identifier quoting (`` `...` ``), `?` parameter placeholders, and `LIMIT n`.
+- Verifies `mysql_stmt_param_count(stmt) == params.size()` so user queries cannot contain stray `?` placeholders.
+- Verifies `mysql_stmt_result_metadata(stmt) != nullptr` (statements returning no result set fail with `StatusCode::kInvalidArgument`).
+- Fetches rows unbuffered via `mysql_stmt_fetch` into per-column bound buffers (256-byte initial text buffer; truncated values are re-fetched in full with `mysql_stmt_fetch_column`).
+- On early stop, `~MysqlRows()` calls `mariadb_cancel(mysql_)` before `mysql_stmt_close(stmt_)` to avoid draining unread rows over the network.
 
-Any other key is refused, so a config cannot run SQL when connecting (`init-command`), load a plugin (`plugin-dir`, `default-auth`) or read an option file. fbmq turns `LOAD DATA LOCAL` off, so a server cannot ask for a file of this machine.
+## Type Mapping and Cursor Handling
 
-Every read opens its own connection and runs:
+| MySQL/MariaDB Field Type | `ValueType` | Notes |
+| --- | --- | --- |
+| `TINY`, `SHORT`, `INT24`, `LONG`, `YEAR`, `LONGLONG` (signed or `<= INT64_MAX`) | `kInteger` | Fetched as `MYSQL_TYPE_LONGLONG` |
+| `UNSIGNED LONGLONG` (`> INT64_MAX`) | `kReal` | Formatted as exact unsigned decimal text (`huge = true`) so cursors stay exact |
+| `FLOAT`, `DOUBLE` | `kReal` | Fetched as `MYSQL_TYPE_DOUBLE`; `FLOAT` displays shortest `float` digits while `exact_text()` uses full `double` digits |
+| `DECIMAL`, `NEWDECIMAL` | `kReal` | Fetched as exact text; `real()` parses with `ParseDecimal` |
+| `BIT` | `kBlob` | Fetched as raw bytes |
+| `BLOB` variants, `STRING`/`VAR_STRING`/`VARCHAR` with binary charset (`charsetnr == 63`) | `kBlob` | Raw bytes (hex-encoded in records) |
+| Non-binary strings, dates/times, `JSON`, `ENUM`, `SET` | `kText` | UTF-8 text |
 
-| Statement | Why |
-|---|---|
-| `SET SESSION time_zone = '+00:00'` | `TIMESTAMP` values arrive in UTC. |
-| `SET SESSION TRANSACTION READ ONLY`, then `START TRANSACTION READ ONLY` | Nothing can write ([safety.md](safety.md#mysql-and-mariadb)). |
-
-## Names
-
-Names are quoted with backticks, since MySQL reads a double-quoted word as a string unless `ANSI_QUOTES` is on. `shop.orders` reads that database's table.
-
-## Statements
-
-The statement is a server-side prepared statement, which holds exactly one statement. A query may not hold `?` placeholders.
-Rows are fetched unbuffered, so memory stays bounded however large the result. A stop cuts the connection at once instead of reading the rest.
-
-## Types
-
-| MySQL type | Kind | Attribute |
-|---|---|---|
-| `TINYINT` ... `BIGINT`, `YEAR` | integer | `42` (`TINYINT(1)` too) |
-| `BIGINT UNSIGNED` | integer, or real above the int64 range | exact |
-| `FLOAT`, `DOUBLE` | real | the shortest exact form, `0.1` |
-| `DECIMAL` | real | exact, with its scale |
-| `BLOB`, `BINARY`, `VARBINARY`, `BIT` | blob | hex |
-| `DATETIME`, `TIMESTAMP`, `DATE`, `TIME` | text | `2026-11-29 10:00:01.123456` |
-| everything else (`VARCHAR`, `TEXT`, `ENUM`, `SET`, `JSON`) | text | the text |
-
-`DATETIME` has no zone: it is read in `time_offset_minutes`. `TIMESTAMP` arrives in UTC.
+Cursor parameter binding:
+- `kInteger` -> `MYSQL_TYPE_LONGLONG`.
+- `kReal` -> `MYSQL_TYPE_NEWDECIMAL` (exact decimal comparison on the server).
+- `kText` -> `MYSQL_TYPE_STRING`.

@@ -1,63 +1,39 @@
-# Safety
+# Safety and Hardening
 
-A source config usually comes from somewhere else, such as a workflow file. fbmq treats it as untrusted: nothing in it may change the database or run more than the one read. SQL Server is the exception: there the login must be read-only ([below](#sql-server)).
+`fbmq` enforces layered defenses across SQL construction, connection string validation, database driver configuration, and binary compilation.
 
-## Names are quoted
+## SQL Construction and Quoting (`src/engine/sql.cc`)
 
-Table and column names are never pasted into SQL as they are (`src/engine/sql.cc`).
-Each name is put in double quotes, and a double quote inside it is doubled: `we"ird` becomes `"we""ird"`.
-MySQL quotes with backticks and SQL Server with brackets, the same way: the closing quote inside a name is doubled (`DialectFor`).
-A dot splits a schema from a table, and each part is quoted on its own.
-An empty name or a name with a NUL byte is refused.
-So the table name `x; DROP TABLE t; --` reads the table of that name, and fails if there is none.
+- **Identifier quoting:** Every table name (`QuoteQualified`, splitting on `.`) and column name (`QuoteIdentifier`) is wrapped in the dialect's identifier delimiters (`"..."` for SQLite/PostgreSQL/DuckDB, `` `...` `` for MySQL, `[...]` for SQL Server). Any embedded closing delimiter is doubled. Empty names, empty dot-separated segments, and embedded NUL bytes are rejected.
+- **Query validation and wrapping (`TrimQuery` / `BuildReadSql`):**
+  - Skips leading whitespace and SQL comments (`--` and `/* ... */`) and requires the query to begin with the keyword `SELECT` or `WITH`.
+  - Strips trailing whitespace and semicolons and wraps the query as `SELECT * FROM (<body\n>) AS fbmq_q`. The trailing newline ensures a `--` comment on the last line of the user query does not comment out `) AS fbmq_q`.
+  - Cursor values are never interpolated into SQL; they are always bound as statement parameters (`?1`, `$1`, or `?`).
 
-SQLite reads a double-quoted name that matches no column as a string constant. fbmq turns that off (`SQLITE_DBCONFIG_DQS_DML` and `_DDL`), so a misspelled column is an error, not a column of constant text.
+## Connection String Restrictions (`src/core/conn_string.cc` and Drivers)
 
-## The cursor is a parameter
+Drivers never pass arbitrary unvalidated connection options straight to client libraries:
 
-The cursor value is bound as a parameter (`?1`, `$1` or `?`), never written into the SQL, whatever its text.
+- **SQLite:** Opens paths directly with `SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX` (no URI parsing).
+- **DuckDB:** Rejects empty paths and `:memory:`; opens only local files with `access_mode=READ_ONLY`, `enable_external_access=false`, `autoinstall_known_extensions=false`, `autoload_known_extensions=false`, and `lock_configuration=true`.
+- **PostgreSQL:** Parses with `PQconninfoParse`, requires `host` or `hostaddr`, rejects `service`, `servicefile`, and `passfile`, and explicitly overrides `passfile` (and `servicefile` on libpq >= 18) to `/dev/null` (`NUL` on Windows).
+- **MySQL/MariaDB:** Parses with `ParseKeyValues` and allows only `host`, `port`, `user`, `password`, `database`, `ssl-mode`, `ssl-ca`, and `connect-timeout` (no duplicates, no NUL bytes). Disables `MYSQL_OPT_LOCAL_INFILE`, multi-statements, and option files.
+- **SQL Server:** Parses with `ParseOdbc` and allows only `server`, `port`, `database`, `uid`, `pwd`, `encrypt`, `trustservercertificate`, `tds_version`, `app`, `applicationintent`, and `logintimeout` (no duplicates, no NUL bytes). Rejects `driver`, `dsn`, `filedsn`, and `savefile`. Zero-fills the assembled UTF-8 and UTF-16 connection strings in memory immediately after `SQLDriverConnectW`.
 
-## Queries
+## Read-Only and Single-Statement Enforcement
 
-A query must start with `SELECT` or `WITH` after any comments; anything else is refused by `Session::Create`.
-The database then checks the rest. The SQLite driver (`src/drivers/sqlite.cc`):
+| Driver | Single-Statement Enforcement | Read-Only Enforcement |
+| --- | --- | --- |
+| `sqlite` | `sqlite3_prepare_v3` tail check (`OnlySpaceOrComments`) | `SQLITE_OPEN_READONLY`, `SQLITE_DBCONFIG_DEFENSIVE`, `ENABLE_LOAD_EXTENSION=0`, `PRAGMA query_only = 1`, `sqlite3_stmt_readonly(stmt)` |
+| `postgres` | Extended query protocol (`PQsendQueryParams`) | `SET default_transaction_read_only = on; BEGIN TRANSACTION READ ONLY` |
+| `mysql` | Server-side prepared statement (`mysql_stmt_prepare`) + `CLIENT_MULTI_STATEMENTS` off + param count check | `SET SESSION TRANSACTION READ ONLY; START TRANSACTION READ ONLY` |
+| `duckdb` | `duckdb_extract_statements` (`count == 1`) + `DUCKDB_STATEMENT_TYPE_SELECT` | `access_mode=READ_ONLY`, `enable_external_access=false`, `lock_configuration=true` |
+| `sqlserver` | None at protocol level (rejects `WITH` queries and `SQLNumResultCols == 0`) | `SQL_MODE_READ_ONLY` + `SQL_AUTOCOMMIT_OFF` + `SQL_ROLLBACK` on close; **requires a read-only database login** because SQL Server allows a query to issue `COMMIT` |
 
-- opens the file with `SQLITE_OPEN_READONLY`, so no write reaches the file;
-- sets `PRAGMA query_only = 1`, defensive mode (`SQLITE_DBCONFIG_DEFENSIVE`), and turns off loading extensions;
-- prepares one statement and refuses the read when anything but spaces and comments follows it, so `SELECT 1; DELETE FROM t` is refused;
-- refuses a statement that SQLite says can write (`sqlite3_stmt_readonly`), such as `WITH d AS (DELETE ... RETURNING *) SELECT ...`.
+## Binary Hardening (`cmake/FbmqHardening.cmake` & `cmake/FbmqFlags.cmake`)
 
-Wrapping a query in `SELECT * FROM (<query>\n) AS fbmq_q` does not let a query close the parenthesis and add a statement: the result is still checked as one read-only statement.
-
-`tests/safety_test.cc` checks each of these, and that the database file is unchanged byte for byte afterwards.
-
-## PostgreSQL
-
-The PostgreSQL driver (`src/drivers/postgres.cc`):
-
-- sets `default_transaction_read_only` and runs the read inside `BEGIN TRANSACTION READ ONLY`. The server then refuses every write: `INSERT`, `UPDATE`, `DELETE` (also inside `WITH`), `nextval()`, `SELECT ... FOR UPDATE`, and turning read-only off again;
-- sends the statement with the extended query protocol, which accepts exactly one statement, so `SELECT 1; DELETE FROM t` is refused;
-- binds the cursor as a parameter.
-
-A read-only transaction still lets a query call functions that act outside the data, such as `pg_sleep` or `pg_terminate_backend` on the same user's sessions.
-Connect with a role that may only read the tables it needs.
-
-`tests/postgres_test.cc` checks each refusal, and that the table and a sequence are unchanged afterwards.
-
-## DuckDB
-
-The DuckDB driver opens the file read-only, turns external access off (no `read_csv`, `read_parquet`, `ATTACH` or `COPY` of other files or URLs), turns automatic extension loading off, and locks the configuration so no `SET` turns these back on.
-DuckDB splits the text itself, and the read must be exactly one statement of type SELECT ([duckdb.md](duckdb.md)).
-
-## MySQL and MariaDB
-
-The MySQL driver runs the read inside `START TRANSACTION READ ONLY`, after `SET SESSION TRANSACTION READ ONLY`: the server refuses `INSERT`, `UPDATE`, `DELETE`, `CREATE` and `SELECT ... FOR UPDATE`.
-The statement is a server-side prepared statement, which holds exactly one statement.
-The connection takes only known settings: none can run SQL when connecting, load a plugin or read an option file, and `LOAD DATA LOCAL` is off ([mysql.md](mysql.md)).
-
-## SQL Server
-
-**The SQL Server driver does not keep a query from writing.** SQL Server has no read-only transaction, and a request may hold several statements. Use a login that may only read.
-The rollback at the end of a read is no protection, since a query can send its own `COMMIT`. Table reads are safe: fbmq writes their `SELECT` itself ([sqlserver.md](sqlserver.md)).
-
-`tests/drivers_test.cc` checks the DuckDB, MySQL, MariaDB and SQL Server refusals, and that the data is unchanged afterwards.
+- Enabled by default (`FBMQ_HARDEN=ON`, automatically off in sanitizer/fuzzer builds):
+  - Unix: `-fstack-protector-strong`, `-fstack-clash-protection` (when supported).
+  - Linux non-Debug: `-D_FORTIFY_SOURCE=2`, `-Wl,-z,relro`, `-Wl,-z,now`, `-Wl,-z,noexecstack`.
+  - MSVC: `/GS`, `/guard:cf`, `/DYNAMICBASE`, `/NXCOMPAT`.
+- Library objects compile with `-fno-exceptions -fno-rtti` and hidden symbol visibility (`CXX_VISIBILITY_PRESET hidden`).

@@ -1,64 +1,107 @@
-# Architecture of fbmq
+# Internal Architecture
 
-fbmq is one library (`libfbmq`, static and shared) with a C++ API and a C API on top of it.
-A client makes one `Context`, builds a `Session` from it, and calls `Read` on the session as often as it likes.
-A driver talks to one kind of database and hands rows to the engine.
-The engine does everything that is the same for every database: building the SQL, turning rows into records, times, the cursor, filtering and batching.
+`fbmq` is a C++20 library that executes a single read-only SQL statement against a database, streams rows into structure-of-arrays (`RecordBatch`) batches, evaluates compiled filters, match tags, and explain probes on each row, and returns either collected batches or zero-copy batch callbacks.
 
-## Context
+## Build Targets and Compilation Model
 
-fbmq runs inside its caller's process. It opens the database connection itself, through the database's own client library.
+`CMakeLists.txt` defines three core library targets:
 
-```mermaid
-flowchart LR
-  app["Caller<br/>(C++ or C)"]
-  subgraph proc["Caller's process"]
-    api["fbmq API<br/>fbmq.h (C++), fbmq_c.h (C)"]
-    lib["libfbmq"]
-    drv["Driver<br/>(SQLite, PostgreSQL, MySQL,<br/>SQL Server, DuckDB)"]
-  end
-  lic[("fbmq.lic<br/>or token string")]
-  db[("Database<br/>read only")]
-  res["Results: record batches<br/>(time, raw row as JSON, attributes)<br/>and the cursor, or a batch callback"]
+- `fbmq_objects` (`OBJECT`): Compiles all core, engine, C API, license, and enabled driver sources once with `-fno-exceptions`, `-fno-rtti` (`/EHs-c- /GR-` on MSVC), hidden symbol visibility (`CXX_VISIBILITY_PRESET hidden`), and position-independent code.
+- `fbmq` (`STATIC`, alias `fbmq::fbmq`): Static archive built from `fbmq_objects` (named `fbmq_static` on Windows).
+- `fbmq_shared` (`SHARED`, alias `fbmq::fbmq_shared`, controlled by `FBMQ_BUILD_SHARED=ON`): Shared library (`libfbmq.so`, `libfbmq.dylib`, or `fbmq.dll`, version `4.0.0`, SOVERSION `4`). On macOS with `FBMQ_PCRE2_STATIC=ON`, PCRE2 symbols are hidden with `-unexported_symbol,_pcre2_*`.
 
-  app --> api --> lib
-  lic --> lib
-  lib --> drv --> db
-  lib --> res --> app
+Compiler hardening (`cmake/FbmqHardening.cmake`, controlled by `FBMQ_HARDEN=ON`, disabled in sanitizer/fuzzer builds):
+- Unix: `-fstack-protector-strong`, `-fstack-clash-protection` (when supported).
+- Linux non-Debug: `-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2`, `-Wl,-z,relro`, `-Wl,-z,now`, `-Wl,-z,noexecstack`.
+- MSVC: `/GS`, `/guard:cf`, `/DYNAMICBASE`, `/NXCOMPAT`.
+
+Release builds enable LTO (`FBMQ_LTO=ON` when supported and not under sanitizers) and strip dead code and symbols (`-Wl,-s -Wl,--gc-sections` on Linux, `-Wl,-x -Wl,-S -Wl,-dead_strip` on macOS, `/DEBUG:NONE /OPT:REF /OPT:ICF` on MSVC). `src/license/license.cc` and `src/license/ed25519_verify.cc` receive additional section and optimization flags (`FBMQ_OBFUSCATE_FLAGS`).
+
+## Core Data Flow
+
+```text
+Context (verifies FBM1 license once)
+   │
+   ▼
+Session::Create(ctx, SessionSpec)
+   ├── Validates driver, table/query exclusivity, tag/probe limits, time_offset_minutes
+   ├── Validates SQL generation via BuildReadSql()
+   └── Compiles filter, tags (<= 63), and probes (<= 4096) into CompiledFilter
+   │
+   ▼
+Session::Read(ReadRequest, [BatchCallback])
+   ├── Re-checks cached license expiry (CheckCachedLicense)
+   ├── Parses optional `after` cursor token into Param
+   ├── Opens a fresh read-only Connection via driver Open*()
+   ├── Executes single parameterized SQL query -> Rows
+   ├── Locates optional time_column and cursor_column indices
+   └── Row loop:
+         1. rows.Next()
+         2. Update cursor token (rejecting BLOB cursors)
+         3. Extract/parse timestamp -> (timestamp_ns, time_flags)
+         4. BatchWriter::AddRow() -> writes JSON raw text + attribute spans into heap_
+         5. Evaluate CompiledFilter / tags / probes
+         6. DropRow() on reject, or flush batch at 4096 rows / 1 GiB heap
 ```
 
-## Modules
+`Context` and `Session` are immutable and thread-safe after construction. Each `Session::Read()` opens its own database connection and closes it when the read finishes, allowing concurrent reads on the same `Session`.
 
-| Path | Responsibility |
-|---|---|
-| `include/fbmq/` | The public API. `fbmq.h`: Context, SourceSpec, SessionSpec, Session, ReadRequest, Results, licensing. `record.h`: the record batch. `filter.h`: filters. `status.h`: status codes. `fbmq_c.h`, `types_c.h`: the C API. |
-| `src/engine/` | `session.cc`: Context, Session, the read loop and `BatchWriter`, which turns rows into a batch. `sql.cc`: quoting names and building the SELECT. `filter_compile.cc`: compiling filters. `regex.cc`: PCRE2. |
-| `src/drivers/` | `driver.h`: the `Connection` and `Rows` interfaces every driver implements. `sqlite.cc`: the SQLite driver. `postgres.cc`: the PostgreSQL driver, over libpq. `mysql.cc`: the MySQL and MariaDB driver, over MariaDB Connector/C. `sqlserver.cc`: the SQL Server driver, over ODBC. `duckdb.cc`: the DuckDB driver. |
-| `src/core/` | `time.cc`: reading a column value as a time. `number.h`: reading numbers the same in every locale. `names.cc`: status names. `conn_string.cc`: reading MySQL and ODBC connection strings. |
-| `src/license/` | License tokens: Ed25519, the compiled-in public keys, where to find the token. |
-| `src/capi/` | The C API over the C++ API. |
-| `tests/` | GoogleTest tests. |
-| `bench/` | `fbmq_bench`, the benchmark harness. |
+## Driver Abstraction
 
-## Inside a read
+`src/drivers/driver.h` defines the internal contract shared by all five drivers:
 
-```mermaid
-flowchart LR
-  spec["SessionSpec<br/>source, filter, tags, probes"] --> create["Session::Create<br/>check license and spec,<br/>compile filters"]
-  create --> read["Session::Read<br/>(after cursor, max rows)"]
-  read --> sql["sql.cc<br/>quoted SELECT,<br/>cursor as a parameter"]
-  sql --> conn["Driver<br/>Connection::Query"]
-  conn --> rows["Rows::Next<br/>typed column values"]
-  rows --> writer["BatchWriter<br/>raw JSON, attributes, time"]
-  writer --> eval["Filter, tags, probes<br/>keep or drop the row"]
-  eval --> batch["RecordBatch<br/>up to 4096 records"]
-  batch --> out["Results or callback"]
-```
+- `Connection`: Represents one read-only database connection. Exposes `Query(sql, params, error) -> Result<std::unique_ptr<Rows>>`.
+- `Rows`: Forward-only row cursor with column metadata (`column_count`, `column_name`), per-column value type (`ValueType`: `kNull`, `kInteger`, `kReal`, `kText`, `kBlob`, `kBool`), and accessors (`text`, `integer`, `real`, `exact_text`, `time`). Values remain valid only until the next `Next()` call.
+- `Dialect`: Captures per-driver SQL syntax differences (`placeholder`, `quote_open`, `quote_close`, `top`). `DialectFor(driver)` in `src/engine/sql.cc` returns the dialect for any known driver name regardless of compile-time flags:
 
-## Design rules
+| Driver | Placeholder | Identifier Quotes | Row Limit Syntax |
+| --- | --- | --- | --- |
+| `sqlite` | `?1` | `"..."` | `LIMIT n` |
+| `postgres` | `$1` | `"..."` | `LIMIT n` |
+| `duckdb` | `$1` | `"..."` | `LIMIT n` |
+| `mysql` | `?` | `` `...` `` | `LIMIT n` |
+| `sqlserver` | `?` | `[...]` | `SELECT TOP (n)` |
 
-- fbmq is standalone. It uses no other fbm library; the filter and record shapes are its own.
-- A session holds no connection. Each `Read` opens one, reads, and closes it, so a session can be kept for a long time and used from several threads (`tests/read_test.cc` and `tests/postgres_test.cc` check this under ThreadSanitizer).
-- A driver gives the engine typed values (null, integer, real, text, blob, boolean) one row at a time. Everything else is the engine's, so a record looks the same whatever the database.
-- A driver that holds a date or time as a value may also hand it over as one (`Rows::time`), so the engine need not parse back the text the driver just wrote. `WallTimeToNs` (`src/core/time.cc`) gives the same time and flags as parsing that text. The DuckDB driver does this; the others give text.
-- A read either finishes or reports a status. The cursor in the results is set only when every row read was delivered.
+## SQL Generation
+
+`src/engine/sql.cc` builds every statement sent to a driver:
+
+- **Table sources:** Quotes each dot-separated segment of `table` (`QuoteQualified`) and each entry in `columns` (`QuoteIdentifier`), doubling embedded closing quote characters and rejecting empty names or NUL bytes. Empty `columns` emits `*`.
+- **Query sources:** `TrimQuery` skips leading whitespace and `--`/`/* ... */` comments, verifies the statement begins with the word `SELECT` or `WITH`, strips trailing whitespace and semicolons, and wraps the body in a derived table: `SELECT * FROM (<body\n>) AS fbmq_q`. For `sqlserver` (`dialect.top == true`), `WITH` queries are rejected because SQL Server disallows CTEs inside derived tables.
+- **Cursors:** When `cursor_column` is set, appends `WHERE <quoted_cursor> > <placeholder 1>` (when `after` is set) or `WHERE <quoted_cursor> IS NOT NULL` (initial read), followed by `ORDER BY <quoted_cursor>`.
+- **Row limits:** Appends `LIMIT n` or inserts `TOP (n)` for SQL Server when `max_rows > 0`.
+
+## Record Batching and `BatchWriter`
+
+`RecordBatch` (`include/fbmq/record.h`) stores up to `kCapacity = 4096` records in parallel vectors (`timestamps_`, `time_flags_`, `flags_`, `raw_`, `byte_offsets_`, `line_numbers_`, `attr_begin_`, `attr_count_`, `attrs_`, `tags_`, `probes_`) backed by a single contiguous string buffer `heap_` (pre-reserved to 1 MiB, flushed when `size() == 4096` or `heap_.size() >= 1 GiB`).
+
+`BatchWriter` (`src/engine/session.cc`) minimizes copying:
+
+- On `Reset()`, column names are written once at the start of `heap_`, and their `Span`s are reused across all rows in the batch.
+- When `RawText::kJson` is enabled, each row is serialized as a JSON object into `heap_`. For non-NULL text values that need no JSON escaping (`!NeedsJsonEscape`), the attribute value `Span` points directly into the JSON string inside `heap_`. Values requiring escaping are escaped into the JSON object and appended unescaped after the closing `}` for the attribute span.
+- NULL columns appear as `null` in the JSON raw text and are omitted from the row's attributes.
+- When a row fails the filter (and no tag keeps it), `DropRow()` pops the last element from each vector and truncates `heap_` and `attrs_` back to the saved marks.
+- In callback mode (`on_batch`), the same `RecordBatch` storage is cleared and reused across batches without reallocating its vectors.
+
+## Filter Compilation and Evaluation
+
+`src/engine/filter.cc` builds immutable `Filter::Node` trees. `CompiledFilter::Compile` (`src/engine/filter_compile.cc`) compiles each tree once during `Session::Create`:
+
+1. **Negation Normal Form (NNF):** Pushes `kNot` nodes down to leaves using De Morgan's laws and flattens nested `kAnd` / `kOr` nodes.
+2. **Cost-based reordering:** Assigns static costs (`kTime`/`kNone` = 1, `kExists` = 2, `kEquals`/`kPrefix` = 3, `kContains` = 4..8 plus +2 on raw text, `kRegex` = 100) and stably sorts children of `kAnd`/`kOr` so cheaper checks short-circuit before regexes.
+3. **Flattening:** Packs compiled nodes into flat `nodes_` and `children_` arrays. Case-insensitive text literals are ASCII-lowercased at compile time.
+4. **Regex compilation:** `src/engine/regex.cc` compiles patterns with `PCRE2_UTF | PCRE2_MATCH_INVALID_UTF` (plus `PCRE2_CASELESS` when case-insensitive), attempts `pcre2_jit_compile(..., PCRE2_JIT_COMPLETE)`, and reuses a `thread_local` `pcre2_match_data` block per thread during matching. If built without PCRE2, `Regex::Compile` returns `StatusCode::kUnsupported`.
+
+## Safety and Connection Validation
+
+`src/core/conn_string.cc` parses `mysql` (`ParseKeyValues`) and `sqlserver` (`ParseOdbc`) connection strings and enforces an explicit key allow-list (`OnlyKeys`) with duplicate-key rejection. PostgreSQL parses via `PQconninfoParse`, requires `host` or `hostaddr`, rejects `service`/`servicefile`/`passfile`, and forces `passfile` (and `servicefile` on libpq >= 18) to `/dev/null` (`NUL` on Windows). SQLite opens with `SQLITE_OPEN_READONLY` (no URI mode), `SQLITE_DBCONFIG_DEFENSIVE`, disabled extension loading, disabled double-quoted string literals, `PRAGMA query_only = 1`, and checks `sqlite3_stmt_readonly`. DuckDB opens with `access_mode=READ_ONLY`, `enable_external_access=false`, disabled extension auto-install/autoload, and `lock_configuration=true`.
+
+## C ABI and C# Binding
+
+`src/capi/fbmq_c.cc` wraps the C++ API in opaque handles (`fbmq_context`, `fbmq_filter`, `fbmq_session`, `fbmq_results`) and exposes zero-copy `fbmq_batch_view` structs verified at compile time with `static_assert`s against `fbmq::Span`, `fbmq::AttrSpan`, and all enum values.
+
+`bindings/csharp/Fbmq/` targets `net8.0` with `<IsAotCompatible>true</IsAotCompatible>`. It registers a `DllImportResolver` (`FbmqLibrary`) that resolves `FBMQ_LIBRARY`, then `runtimes/<rid>/native/<lib>`, then standard .NET native search paths, and exposes `FbmqBatchView` and `FbmqBatchColumns` directly over native pointers without copying row data.
+
+## Licensing and Attestation
+
+`src/license/license.cc` and `src/license/ed25519_verify.cc` implement offline `FBM1.<base64url-json>.<base64url-ed25519-sig>` verification against masked Ed25519 public keys from `src/license/pubkeys.generated.h`. `Context` resolves and verifies the license once; `Session::Create` and `Session::Read` run an O(1) expiry check (`CheckCachedLicense`). `fbmq_attest` runs a positive and negative Ed25519 self-test and returns a SHA-512 digest binding the product name, version, caller 32-byte nonce, and primary public key.
