@@ -13,6 +13,7 @@ Mandatory rules for agents working on `fbmq`.
    - `docs/system-architecture.md`: Role and integration of `fbmq` within `fbmcp-suite`.
    - `docs/features/<feature>.md`: One focused document per implemented feature.
 4. **Writing style:** Technical, simple, understandable, and grounded. Avoid rhetorical padding (such as "not only ... but also ..."), vague superlatives, and marketing language (such as "seamlessly", "leverages", "empowers").
+5. **No documents in code comments.** Never name, link to, or cite a documentation file (`*.md`) in a code comment, docstring, or configuration-file comment. Write the reason in the comment itself. When you edit a comment that names one, remove the reference. Files the program reads or packages at run time are not documentation files.
 
 ## Repository Layout
 

@@ -5,7 +5,7 @@
 //
 // SQL Server has no read-only transaction, and one request may hold more
 // than one statement, so fbmq cannot keep a query from writing: the login
-// must be read-only (docs/features/sqlserver.md). fbmq reads inside a
+// must be read-only. fbmq reads inside a
 // transaction that it rolls back, but that is no protection: a query can
 // send its own COMMIT.
 //
