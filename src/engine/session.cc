@@ -35,7 +35,7 @@ using internal::ValueType;
 // Version, drivers, license
 // ---------------------------------------------------------------------------
 
-std::string_view Version() { return "4.0.0"; }
+std::string_view Version() { return "4.1.0"; }
 
 std::vector<std::string> Drivers() {
   std::vector<std::string> d;

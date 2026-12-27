@@ -8,7 +8,7 @@
 
 - `fbmq_objects` (`OBJECT`): Compiles all core, engine, C API, license, and enabled driver sources once with `-fno-exceptions`, `-fno-rtti`, hidden symbol visibility (`CXX_VISIBILITY_PRESET hidden`), and position-independent code.
 - `fbmq` (`STATIC`, alias `fbmq::fbmq`): Static archive built from `fbmq_objects`.
-- `fbmq_shared` (`SHARED`, alias `fbmq::fbmq_shared`, controlled by `FBMQ_BUILD_SHARED=ON`): Shared library (`libfbmq.so` or `libfbmq.dylib`, version `4.0.0`, SOVERSION `4`). On macOS with `FBMQ_PCRE2_STATIC=ON`, PCRE2 symbols are hidden with `-unexported_symbol,_pcre2_*`.
+- `fbmq_shared` (`SHARED`, alias `fbmq::fbmq_shared`, controlled by `FBMQ_BUILD_SHARED=ON`): Shared library (`libfbmq.so` or `libfbmq.dylib`, version `4.1.0`, SOVERSION `4`). On macOS with `FBMQ_PCRE2_STATIC=ON`, PCRE2 symbols are hidden with `-unexported_symbol,_pcre2_*`.
 
 Compiler hardening (`cmake/FbmqHardening.cmake`, controlled by `FBMQ_HARDEN=ON`, disabled in sanitizer/fuzzer builds):
 - Unix: `-fstack-protector-strong`, `-fstack-clash-protection` (when supported).

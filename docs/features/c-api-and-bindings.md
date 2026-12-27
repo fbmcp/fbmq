@@ -11,7 +11,7 @@ Opaque handle types:
 - `fbmq_results`: Returned by `fbmq_session_read` and `fbmq_session_read_each`. Exposes `fbmq_results_status`, `fbmq_results_error`, `fbmq_results_rows_seen`, `fbmq_results_rows_matched`, `fbmq_results_rows_tagged`, `fbmq_results_bad_times`, `fbmq_results_cursor`, `fbmq_results_batch_count`, `fbmq_results_batch`, `fbmq_results_batch_tags`, `fbmq_results_batch_probes`, and `fbmq_results_destroy`.
 
 Utility functions:
-- `fbmq_version()` -> `"4.0.0"`
+- `fbmq_version()` -> `"4.1.0"`
 - `fbmq_status_name(fbmq_status)` -> stable status name string
 - `fbmq_has_driver(const char* name)` -> `1` if compiled in, `0` otherwise
 - `fbmq_verify_license(const char* token, fbmq_license_info* out)` -> standalone offline license check
@@ -25,7 +25,7 @@ Zero-copy batch view (`fbmq_batch_view`):
 
 ## C# Binding (`bindings/csharp/Fbmq/Fbmq.csproj`)
 
-- Targets `net8.0`, `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>`, `<IsAotCompatible>true</IsAotCompatible>`, version `4.0.0`.
+- Targets `net8.0`, `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>`, `<IsAotCompatible>true</IsAotCompatible>`, version `4.1.0`.
 - Grants `InternalsVisibleTo("Fbmcp.Native.Tests")` for ABI layout verification tests.
 - **Native library resolution (`FbmqLibrary`):** Registers a `DllImportResolver` that checks:
   1. `FBMQ_LIBRARY` environment variable (fails immediately if set and unloadable).

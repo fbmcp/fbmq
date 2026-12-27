@@ -18,7 +18,7 @@ Mandatory rules for agents working on `fbmq`.
 ## Repository Layout
 
 ```text
-CMakeLists.txt               # Top-level CMake (v4.0.0, C++20, C11, static + shared targets)
+CMakeLists.txt               # Top-level CMake (v4.1.0, C++20, C11, static + shared targets)
 CMakePresets.json            # Configure, build, and test presets (release, relwithdebinfo, debug, asan, tsan)
 cmake/
   FbmqFlags.cmake            # Compiler warnings, -fno-exceptions, -fno-rtti, sanitizers, LTO, strip flags

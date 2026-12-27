@@ -3,7 +3,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(fbmq
-  VERSION 4.0.0
+  VERSION 4.1.0
   DESCRIPTION "Fast bare metal database reader"
   LANGUAGES C CXX)
 

@@ -38,7 +38,7 @@
 namespace fbmq {
 
 inline constexpr int kVersionMajor = 4;
-inline constexpr int kVersionMinor = 0;
+inline constexpr int kVersionMinor = 1;
 inline constexpr int kVersionPatch = 0;
 
 FBMQ_API std::string_view Version();

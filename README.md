@@ -1,6 +1,6 @@
 # fbmq
 
-`fbmq` (v4.0.0) is a C++20 database reader library that executes read-only queries against relational and analytical databases and returns rows as columnar record batches. It provides a C++ API, a C ABI (`libfbmq`), and a NativeAOT-compatible C# binding (`Fbmq`).
+`fbmq` (v4.1.0) is a C++20 database reader library that executes read-only queries against relational and analytical databases and returns rows as columnar record batches. It provides a C++ API, a C ABI (`libfbmq`), and a NativeAOT-compatible C# binding (`Fbmq`).
 
 For the full documentation index, see [index.md](./index.md).
 

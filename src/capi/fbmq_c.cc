@@ -121,7 +121,7 @@ void ToView(const fbmq::RecordBatch& b, fbmq_batch_view* v) {
 
 extern "C" {
 
-const char* fbmq_version(void) { return "4.0.0"; }
+const char* fbmq_version(void) { return "4.1.0"; }
 
 int fbmq_attest(const uint8_t nonce[32], uint8_t out_mac[64]) {
   return fbmq::license::Attest(fbmq_version(), nonce, out_mac)
