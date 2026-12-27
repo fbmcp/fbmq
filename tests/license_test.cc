@@ -23,8 +23,9 @@ namespace {
 
 // A one-row table, so a licensed session has something to read.
 SessionSpec TestSpec() {
-  static const TestDb db("license", "CREATE TABLE t (msg TEXT);"
-                                    "INSERT INTO t VALUES ('hello world');");
+  static const TestDb db("license",
+                         "CREATE TABLE t (msg TEXT);"
+                         "INSERT INTO t VALUES ('hello world');");
   SessionSpec spec;
   spec.source.driver = "sqlite";
   spec.source.connection = db.path();

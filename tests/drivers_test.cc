@@ -13,11 +13,13 @@
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
+#include <random>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
+
 #include "src/core/conn_string.h"
 #include "src/core/time.h"
 #include "src/drivers/driver.h"
@@ -125,9 +127,9 @@ void ExpectReal(Connection& conn, const std::string& driver,
     EXPECT_FALSE(has);
   }
   r.has_after = true;
-  EXPECT_TRUE(ReadAll(conn, BuildReadSql(r, d), {{ValueType::kReal, cursor}},
-                      &error)
-                  .empty())
+  EXPECT_TRUE(
+      ReadAll(conn, BuildReadSql(r, d), {{ValueType::kReal, cursor}}, &error)
+          .empty())
       << column << " > " << cursor;
   EXPECT_TRUE(error.empty()) << error;
 }
@@ -145,9 +147,10 @@ const char* Env(const char* name) {
 class DuckFile {
  public:
   explicit DuckFile(const std::string& sql) {
-    path_ = (std::filesystem::temp_directory_path() /
-             ("fbmq_duck_" + std::to_string(counter_++) + ".duckdb"))
-                .string();
+    path_ =
+        (std::filesystem::temp_directory_path() /
+         ("fbmq_duck_" + std::to_string(std::random_device{}()) + ".duckdb"))
+            .string();
     std::filesystem::remove(path_);
     duckdb_database db = nullptr;
     duckdb_connection conn = nullptr;
@@ -167,7 +170,6 @@ class DuckFile {
   const std::string& path() const { return path_; }
 
  private:
-  static inline int counter_ = 0;
   std::string path_;
 };
 
@@ -179,8 +181,10 @@ TEST(DuckdbTest, ReadsEachType) {
       " ts TIMESTAMP, tz TIMESTAMPTZ, ns TIMESTAMP_NS, id UUID, m mood);"
       "INSERT INTO t VALUES (1, -9000000000, 18446744073709551615,"
       " -170141183460469231731687303715884105727, 0.1, -0.005,"
-      " 'a string longer than twelve', '\\x00\\xFF'::BLOB, true, DATE '1969-12-31',"
-      " TIMESTAMP '2026-11-29 10:00:01.123456', TIMESTAMPTZ '2026-11-29 10:00:01+02',"
+      " 'a string longer than twelve', '\\x00\\xFF'::BLOB, true, DATE "
+      "'1969-12-31',"
+      " TIMESTAMP '2026-11-29 10:00:01.123456', TIMESTAMPTZ '2026-11-29 "
+      "10:00:01+02',"
       " TIMESTAMP_NS '2026-11-29 10:00:01.123456789',"
       " '0f8fad5b-d9cb-469f-a165-70867728950e', 'happy');"
       "INSERT INTO t (i) VALUES (2);");
@@ -218,10 +222,9 @@ TEST(DuckdbTest, NothingCanWriteOrReachOutside) {
   std::string error;
   auto conn = OpenDuckdb(f.path(), &error);
   ASSERT_TRUE(conn.ok()) << error;
-  for (const char* sql : {"INSERT INTO t VALUES (2)", "DROP TABLE t",
-                          "SELECT 1; SELECT 2",
-                          "SET enable_external_access = true",
-                          "ATTACH '/tmp/other.duckdb'"}) {
+  for (const char* sql :
+       {"INSERT INTO t VALUES (2)", "DROP TABLE t", "SELECT 1; SELECT 2",
+        "SET enable_external_access = true", "ATTACH '/tmp/other.duckdb'"}) {
     ReadAll(**conn, sql, {}, &error);
     EXPECT_FALSE(error.empty()) << sql;
   }
@@ -252,7 +255,8 @@ TEST(DuckdbTest, TheCursorReadsOnlyNewRows) {
     ReadSql r;
     r.table = "t";
     r.cursor_column = col;
-    const int index = std::string(col) == "id" ? 0 : (std::string(col) == "ts" ? 1 : 2);
+    const int index =
+        std::string(col) == "id" ? 0 : (std::string(col) == "ts" ? 1 : 2);
     std::string last;
     // Everything after the 990th row's value.
     r.limit = 990;
@@ -260,9 +264,11 @@ TEST(DuckdbTest, TheCursorReadsOnlyNewRows) {
     ASSERT_TRUE(error.empty()) << error;
     r.has_after = true;
     r.limit = 0;
-    const ValueType kind = index == 0 ? ValueType::kInteger
-                                      : (index == 2 ? ValueType::kReal : ValueType::kText);
-    const Table rest = ReadAll(**conn, BuildReadSql(r, d), {{kind, last}}, &error);
+    const ValueType kind =
+        index == 0 ? ValueType::kInteger
+                   : (index == 2 ? ValueType::kReal : ValueType::kText);
+    const Table rest =
+        ReadAll(**conn, BuildReadSql(r, d), {{kind, last}}, &error);
     EXPECT_TRUE(error.empty()) << col << ": " << error;
     EXPECT_EQ(rest.size(), 10u) << col << " after " << last;
   }
@@ -273,7 +279,8 @@ TEST(DuckdbTest, TimesInEachUnitAndBefore1970) {
       "CREATE TABLE t (s TIMESTAMP_S, ms TIMESTAMP_MS, before TIMESTAMP,"
       " old TIMESTAMP, d DATE);"
       "INSERT INTO t VALUES (TIMESTAMP_S '2026-11-29 10:00:01',"
-      " TIMESTAMP_MS '2026-11-29 10:00:01.5', TIMESTAMP '1969-12-31 23:59:59.25',"
+      " TIMESTAMP_MS '2026-11-29 10:00:01.5', TIMESTAMP '1969-12-31 "
+      "23:59:59.25',"
       " TIMESTAMP '0099-01-02 03:04:05', DATE '0099-01-02');");
   std::string error;
   auto conn = OpenDuckdb(f.path(), &error);
@@ -296,10 +303,14 @@ TEST(DuckdbTest, TimeValuesMatchTheirText) {
   DuckFile f(
       "CREATE TABLE t AS SELECT"
       " make_timestamp(range * 7777777777 - 900000000000000) AS ts,"
-      " (make_timestamp(range * 7777777777 - 900000000000000))::TIMESTAMPTZ AS tz,"
-      " (make_timestamp(range * 7777777777 - 900000000000000))::TIMESTAMP_S AS s,"
-      " (make_timestamp(range * 7777777777 - 900000000000000))::TIMESTAMP_MS AS ms,"
-      " (make_timestamp(range * 7777777777 - 900000000000000))::TIMESTAMP_NS AS ns,"
+      " (make_timestamp(range * 7777777777 - 900000000000000))::TIMESTAMPTZ AS "
+      "tz,"
+      " (make_timestamp(range * 7777777777 - 900000000000000))::TIMESTAMP_S AS "
+      "s,"
+      " (make_timestamp(range * 7777777777 - 900000000000000))::TIMESTAMP_MS "
+      "AS ms,"
+      " (make_timestamp(range * 7777777777 - 900000000000000))::TIMESTAMP_NS "
+      "AS ns,"
       " (make_timestamp(range * 7777777777 - 900000000000000))::DATE AS d"
       " FROM range(300);"
       "INSERT INTO t VALUES ('infinity', '-infinity', 'infinity', '-infinity',"
@@ -324,9 +335,8 @@ TEST(DuckdbTest, TimeValuesMatchTheirText) {
       for (int offset : {0, 120, -300}) {
         int64_t want = 0, got = 0;
         uint16_t want_f = 0, got_f = 0;
-        const bool want_ok =
-            ParseTimeText((*rows)->text(c), offset, TimeUnit::kSeconds, &want,
-                          &want_f);
+        const bool want_ok = ParseTimeText((*rows)->text(c), offset,
+                                           TimeUnit::kSeconds, &want, &want_f);
         const bool got_ok =
             kind == Rows::TimeKind::kValue &&
             WallTimeToNs(secs, frac, zone, offset, &got, &got_f);
@@ -369,15 +379,17 @@ TEST(DuckdbTest, ValuesStayRightAcrossChunks) {
     if (r >= 4096 && r % 2 == 0) {
       ASSERT_EQ(t[r][3].type, ValueType::kNull) << r;
     } else {
-      ASSERT_EQ(t[r][3], (Cell{ValueType::kText, "v" + std::to_string(r)})) << r;
+      ASSERT_EQ(t[r][3], (Cell{ValueType::kText, "v" + std::to_string(r)}))
+          << r;
     }
   }
   EXPECT_EQ(t[0][1].text, "1969-12-31T00:00:00.000000");
 }
 
 TEST(DuckdbTest, RealsAreExact) {
-  DuckFile f("CREATE TABLE t (f FLOAT, n DECIMAL(18,3));"
-             "INSERT INTO t VALUES (0.1, 1764410401.5);");
+  DuckFile f(
+      "CREATE TABLE t (f FLOAT, n DECIMAL(18,3));"
+      "INSERT INTO t VALUES (0.1, 1764410401.5);");
   std::string error;
   auto conn = OpenDuckdb(f.path(), &error);
   ASSERT_TRUE(conn.ok()) << error;
@@ -418,7 +430,8 @@ TEST(DuckdbTest, AStopEndsALargeReadAtOnce) {
 #if defined(FBMQ_WITH_MYSQL)
 
 // Runs setup SQL through the client, with write access.
-void MysqlExec(const std::string& conn_text, const std::vector<std::string>& sql) {
+void MysqlExec(const std::string& conn_text,
+               const std::vector<std::string>& sql) {
   Settings s;
   std::string error;
   ASSERT_TRUE(ParseKeyValues(conn_text, &s, &error)) << error;
@@ -428,9 +441,9 @@ void MysqlExec(const std::string& conn_text, const std::vector<std::string>& sql
   };
   MYSQL* m = mysql_init(nullptr);
   const char* port = get("port");
-  ASSERT_NE(mysql_real_connect(m, get("host"), get("user"), get("password"),
-                               get("database"),
-                               port != nullptr ? std::atoi(port) : 0, nullptr, 0),
+  ASSERT_NE(mysql_real_connect(
+                m, get("host"), get("user"), get("password"), get("database"),
+                port != nullptr ? std::atoi(port) : 0, nullptr, 0),
             nullptr)
       << mysql_error(m);
   for (const std::string& q : sql) {
@@ -450,21 +463,26 @@ class MysqlTest : public ::testing::TestWithParam<const char*> {
 };
 
 TEST_P(MysqlTest, ReadsEachType) {
-  MysqlExec(conn_, {
-      "DROP TABLE IF EXISTS fbmq_types",
-      "CREATE TABLE fbmq_types (i INT, b BIGINT, u BIGINT UNSIGNED, d DOUBLE,"
-      " f FLOAT, n DECIMAL(30,10), s VARCHAR(300), t TEXT, bl BLOB,"
-      " dt DATETIME(6), ts TIMESTAMP(3) NULL, y YEAR, e ENUM('a','b'), j JSON)",
-      "SET time_zone = '+02:00'",
-      "INSERT INTO fbmq_types VALUES (1, -9000000000, 18446744073709551615, 0.1,"
-      " 1.5, -0.0000000005, 'ü', REPEAT('x', 5000), X'00FF',"
-      " '2026-11-29 10:00:01.123456', NULL, 2026, 'b', '{\"k\": 1}')",
-      "INSERT INTO fbmq_types (i) VALUES (2)",
-  });
+  MysqlExec(conn_,
+            {
+                "DROP TABLE IF EXISTS fbmq_types",
+                "CREATE TABLE fbmq_types (i INT, b BIGINT, u BIGINT UNSIGNED, "
+                "d DOUBLE,"
+                " f FLOAT, n DECIMAL(30,10), s VARCHAR(300), t TEXT, bl BLOB,"
+                " dt DATETIME(6), ts TIMESTAMP(3) NULL, y YEAR, e "
+                "ENUM('a','b'), j JSON)",
+                "SET time_zone = '+02:00'",
+                "INSERT INTO fbmq_types VALUES (1, -9000000000, "
+                "18446744073709551615, 0.1,"
+                " 1.5, -0.0000000005, 'ü', REPEAT('x', 5000), X'00FF',"
+                " '2026-11-29 10:00:01.123456', NULL, 2026, 'b', '{\"k\": 1}')",
+                "INSERT INTO fbmq_types (i) VALUES (2)",
+            });
   std::string error;
   auto conn = OpenMysql(conn_, &error);
   ASSERT_TRUE(conn.ok()) << error;
-  const Table t = ReadAll(**conn, "SELECT * FROM fbmq_types ORDER BY i", {}, &error);
+  const Table t =
+      ReadAll(**conn, "SELECT * FROM fbmq_types ORDER BY i", {}, &error);
   ASSERT_EQ(t.size(), 2u) << error;
   EXPECT_EQ(t[0][0], (Cell{ValueType::kInteger, "1"}));
   EXPECT_EQ(t[0][1], (Cell{ValueType::kInteger, "-9000000000"}));
@@ -480,14 +498,15 @@ TEST_P(MysqlTest, ReadsEachType) {
   EXPECT_EQ(t[0][11], (Cell{ValueType::kInteger, "2026"}));
   EXPECT_EQ(t[0][12], (Cell{ValueType::kText, "b"}));
   EXPECT_NE(t[0][13].text.find("\"k\""), std::string::npos);
-  for (size_t c = 1; c < t[1].size(); ++c) EXPECT_EQ(t[1][c].type, ValueType::kNull);
+  for (size_t c = 1; c < t[1].size(); ++c)
+    EXPECT_EQ(t[1][c].type, ValueType::kNull);
 }
 
 TEST_P(MysqlTest, TimesComeInUtc) {
-  MysqlExec(conn_, {"DROP TABLE IF EXISTS fbmq_tz",
-                    "CREATE TABLE fbmq_tz (ts TIMESTAMP)",
-                    "SET time_zone = '+02:00'",
-                    "INSERT INTO fbmq_tz VALUES ('2026-11-29 12:00:00')"});
+  MysqlExec(conn_,
+            {"DROP TABLE IF EXISTS fbmq_tz",
+             "CREATE TABLE fbmq_tz (ts TIMESTAMP)", "SET time_zone = '+02:00'",
+             "INSERT INTO fbmq_tz VALUES ('2026-11-29 12:00:00')"});
   std::string error;
   auto conn = OpenMysql(conn_, &error);
   ASSERT_TRUE(conn.ok()) << error;
@@ -496,21 +515,24 @@ TEST_P(MysqlTest, TimesComeInUtc) {
 }
 
 TEST_P(MysqlTest, NothingCanWrite) {
-  MysqlExec(conn_, {"DROP TABLE IF EXISTS fbmq_w", "CREATE TABLE fbmq_w (i INT)",
-                    "INSERT INTO fbmq_w VALUES (1)"});
+  MysqlExec(conn_,
+            {"DROP TABLE IF EXISTS fbmq_w", "CREATE TABLE fbmq_w (i INT)",
+             "INSERT INTO fbmq_w VALUES (1)"});
   std::string error;
   auto conn = OpenMysql(conn_, &error);
   ASSERT_TRUE(conn.ok()) << error;
-  for (const char* sql : {"INSERT INTO fbmq_w VALUES (2)", "DELETE FROM fbmq_w",
-                          "SELECT 1; DELETE FROM fbmq_w",
-                          "SELECT * FROM fbmq_w FOR UPDATE",
-                          "CREATE TABLE fbmq_x (i INT)"}) {
+  for (const char* sql :
+       {"INSERT INTO fbmq_w VALUES (2)", "DELETE FROM fbmq_w",
+        "SELECT 1; DELETE FROM fbmq_w", "SELECT * FROM fbmq_w FOR UPDATE",
+        "CREATE TABLE fbmq_x (i INT)"}) {
     ReadAll(**conn, sql, {}, &error);
     EXPECT_FALSE(error.empty()) << sql;
   }
   auto check = OpenMysql(conn_, &error);
   ASSERT_TRUE(check.ok());
-  EXPECT_EQ(ReadAll(**check, "SELECT count(*) FROM fbmq_w", {}, &error)[0][0].text, "1");
+  EXPECT_EQ(
+      ReadAll(**check, "SELECT count(*) FROM fbmq_w", {}, &error)[0][0].text,
+      "1");
 }
 
 TEST_P(MysqlTest, TheConnectionTakesOnlyKnownSettings) {
@@ -528,7 +550,8 @@ TEST_P(MysqlTest, TheConnectionTakesOnlyKnownSettings) {
 TEST_P(MysqlTest, TheCursorReadsOnlyNewRows) {
   std::vector<std::string> setup = {
       "DROP TABLE IF EXISTS fbmq_c",
-      "CREATE TABLE fbmq_c (id BIGINT, ts DATETIME(6), n DECIMAL(10,2), s VARCHAR(20))"};
+      "CREATE TABLE fbmq_c (id BIGINT, ts DATETIME(6), n DECIMAL(10,2), s "
+      "VARCHAR(20))"};
   std::string values = "INSERT INTO fbmq_c VALUES ";
   for (int i = 1; i <= 100; ++i) {
     if (i > 1) values += ",";
@@ -543,21 +566,25 @@ TEST_P(MysqlTest, TheCursorReadsOnlyNewRows) {
   ASSERT_TRUE(conn.ok()) << error;
   const Dialect& d = DialectFor("mysql");
   const std::vector<std::pair<const char*, ValueType>> cols = {
-      {"id", ValueType::kInteger}, {"ts", ValueType::kText},
-      {"n", ValueType::kReal}, {"s", ValueType::kText}};
+      {"id", ValueType::kInteger},
+      {"ts", ValueType::kText},
+      {"n", ValueType::kReal},
+      {"s", ValueType::kText}};
   for (size_t index = 0; index < cols.size(); ++index) {
     ReadSql r;
     r.table = "fbmq_c";
     r.cursor_column = cols[index].first;
     r.limit = 90;
     std::string last;
-    ReadAll(**conn, BuildReadSql(r, d), {}, &error, static_cast<int>(index), &last);
+    ReadAll(**conn, BuildReadSql(r, d), {}, &error, static_cast<int>(index),
+            &last);
     ASSERT_TRUE(error.empty()) << error;
     r.limit = 0;
     r.has_after = true;
-    const Table rest =
-        ReadAll(**conn, BuildReadSql(r, d), {{cols[index].second, last}}, &error);
-    EXPECT_EQ(rest.size(), 10u) << cols[index].first << " after " << last << " " << error;
+    const Table rest = ReadAll(**conn, BuildReadSql(r, d),
+                               {{cols[index].second, last}}, &error);
+    EXPECT_EQ(rest.size(), 10u)
+        << cols[index].first << " after " << last << " " << error;
   }
 }
 
@@ -579,28 +606,33 @@ TEST_P(MysqlTest, AWithQueryIsWrapped) {
   ReadSql r;
   r.query = "WITH q AS (SELECT 1 AS a UNION ALL SELECT 2) SELECT a FROM q";
   r.cursor_column = "a";
-  EXPECT_EQ(ReadAll(**conn, BuildReadSql(r, DialectFor("mysql")), {}, &error).size(), 2u)
+  EXPECT_EQ(
+      ReadAll(**conn, BuildReadSql(r, DialectFor("mysql")), {}, &error).size(),
+      2u)
       << error;
 }
 
 TEST_P(MysqlTest, AFailurePartwayIsAnError) {
-  MysqlExec(conn_, {"DROP TABLE IF EXISTS fbmq_part",
-                    "CREATE TABLE fbmq_part (i BIGINT PRIMARY KEY)",
-                    "INSERT INTO fbmq_part WITH RECURSIVE n(i) AS (SELECT 1 UNION"
-                    " ALL SELECT i + 1 FROM n WHERE i < 1000) SELECT i FROM n"});
+  MysqlExec(conn_,
+            {"DROP TABLE IF EXISTS fbmq_part",
+             "CREATE TABLE fbmq_part (i BIGINT PRIMARY KEY)",
+             "INSERT INTO fbmq_part WITH RECURSIVE n(i) AS (SELECT 1 UNION"
+             " ALL SELECT i + 1 FROM n WHERE i < 1000) SELECT i FROM n"});
   std::string error;
   auto conn = OpenMysql(conn_, &error);
   ASSERT_TRUE(conn.ok()) << error;
-  ExpectFailsPartway(**conn,
-                     "SELECT a.i, REPEAT('x', 2000), (SELECT b.i FROM fbmq_part b "
-                     "WHERE b.i = a.i OR a.i = 900) FROM fbmq_part a ORDER BY a.i");
+  ExpectFailsPartway(
+      **conn,
+      "SELECT a.i, REPEAT('x', 2000), (SELECT b.i FROM fbmq_part b "
+      "WHERE b.i = a.i OR a.i = 900) FROM fbmq_part a ORDER BY a.i");
 }
 
 TEST_P(MysqlTest, AStopEndsALargeReadAtOnce) {
-  MysqlExec(conn_, {"DROP TABLE IF EXISTS fbmq_big",
-                    "CREATE TABLE fbmq_big (i BIGINT)",
-                    "INSERT INTO fbmq_big WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL"
-                    " SELECT i + 1 FROM n WHERE i < 1000) SELECT i FROM n"});
+  MysqlExec(
+      conn_,
+      {"DROP TABLE IF EXISTS fbmq_big", "CREATE TABLE fbmq_big (i BIGINT)",
+       "INSERT INTO fbmq_big WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL"
+       " SELECT i + 1 FROM n WHERE i < 1000) SELECT i FROM n"});
   std::string error;
   auto conn = OpenMysql(conn_, &error);
   ASSERT_TRUE(conn.ok()) << error;
@@ -608,7 +640,8 @@ TEST_P(MysqlTest, AStopEndsALargeReadAtOnce) {
   {
     // A billion rows: only a stop that does not read the rest ends soon.
     auto rows = (*conn)->Query(
-        "SELECT a.i, b.i, c.i FROM fbmq_big a, fbmq_big b, fbmq_big c", {}, &error);
+        "SELECT a.i, b.i, c.i FROM fbmq_big a, fbmq_big b, fbmq_big c", {},
+        &error);
     ASSERT_TRUE(rows.ok()) << error;
     bool has = false;
     for (int k = 0; k < 10; ++k) ASSERT_TRUE((*rows)->Next(&has, &error).ok());
@@ -617,7 +650,8 @@ TEST_P(MysqlTest, AStopEndsALargeReadAtOnce) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Servers, MysqlTest,
-                         ::testing::Values("FBMQ_TEST_MYSQL", "FBMQ_TEST_MARIADB"),
+                         ::testing::Values("FBMQ_TEST_MYSQL",
+                                           "FBMQ_TEST_MARIADB"),
                          [](const auto& info) {
                            return std::string(info.param) == "FBMQ_TEST_MYSQL"
                                       ? "MySQL"
@@ -631,20 +665,24 @@ INSTANTIATE_TEST_SUITE_P(Servers, MysqlTest,
 // ---------------------------------------------------------------------------
 #if defined(FBMQ_WITH_SQLSERVER)
 
-void SqlServerExec(const std::string& conn_text, const std::vector<std::string>& sql) {
+void SqlServerExec(const std::string& conn_text,
+                   const std::vector<std::string>& sql) {
   const char* driver = Env("FBMQ_SQLSERVER_ODBC_DRIVER");
-  std::string full = std::string("Driver={") +
-                     (driver != nullptr ? driver : FBMQ_SQLSERVER_ODBC_DRIVER_DEFAULT) +
-                     "};" + conn_text;
+  std::string full =
+      std::string("Driver={") +
+      (driver != nullptr ? driver : FBMQ_SQLSERVER_ODBC_DRIVER_DEFAULT) + "};" +
+      conn_text;
   SQLHENV env = nullptr;
   SQLHDBC dbc = nullptr;
   SQLAllocHandle(SQL_HANDLE_ENV, SQL_NULL_HANDLE, &env);
-  SQLSetEnvAttr(env, SQL_ATTR_ODBC_VERSION, reinterpret_cast<SQLPOINTER>(SQL_OV_ODBC3), 0);
+  SQLSetEnvAttr(env, SQL_ATTR_ODBC_VERSION,
+                reinterpret_cast<SQLPOINTER>(SQL_OV_ODBC3), 0);
   SQLAllocHandle(SQL_HANDLE_DBC, env, &dbc);
-  const SQLRETURN rc = SQLDriverConnect(
-      dbc, nullptr, reinterpret_cast<SQLCHAR*>(full.data()), SQL_NTS, nullptr, 0,
-      nullptr, SQL_DRIVER_NOPROMPT);
-  ASSERT_TRUE(rc == SQL_SUCCESS || rc == SQL_SUCCESS_WITH_INFO) << "cannot connect";
+  const SQLRETURN rc =
+      SQLDriverConnect(dbc, nullptr, reinterpret_cast<SQLCHAR*>(full.data()),
+                       SQL_NTS, nullptr, 0, nullptr, SQL_DRIVER_NOPROMPT);
+  ASSERT_TRUE(rc == SQL_SUCCESS || rc == SQL_SUCCESS_WITH_INFO)
+      << "cannot connect";
   for (const std::string& q : sql) {
     SQLHSTMT st = nullptr;
     SQLAllocHandle(SQL_HANDLE_STMT, dbc, &st);
@@ -654,7 +692,8 @@ void SqlServerExec(const std::string& conn_text, const std::vector<std::string>&
       SQLCHAR state[6] = {}, msg[512] = {};
       SQLINTEGER native = 0;
       SQLSMALLINT len = 0;
-      SQLGetDiagRec(SQL_HANDLE_STMT, st, 1, state, &native, msg, sizeof(msg), &len);
+      SQLGetDiagRec(SQL_HANDLE_STMT, st, 1, state, &native, msg, sizeof(msg),
+                    &len);
       ADD_FAILURE() << q << ": " << msg;
     }
     SQLFreeHandle(SQL_HANDLE_STMT, st);
@@ -675,23 +714,28 @@ class SqlServerTest : public ::testing::Test {
 };
 
 TEST_F(SqlServerTest, ReadsEachType) {
-  SqlServerExec(conn_, {
-      "DROP TABLE IF EXISTS fbmq_types",
-      "CREATE TABLE fbmq_types (i INT, b BIGINT, bit BIT, d FLOAT, n DECIMAL(30,10),"
-      " s NVARCHAR(100), t NVARCHAR(MAX), bl VARBINARY(10), dt DATETIME,"
-      " dt2 DATETIME2(7), dto DATETIMEOFFSET(3), dd DATE, g UNIQUEIDENTIFIER)",
-      "INSERT INTO fbmq_types VALUES (1, -9000000000, 1, 0.1, 0.5,"
-      " NCHAR(252) + NCHAR(241) + NCHAR(55357) + NCHAR(56832),"
-      " REPLICATE(CAST(N'x' AS NVARCHAR(MAX)), 50000), 0x00FF,"
-      " '2026-11-29T10:00:01.123', '2026-11-29T10:00:01.1234567',"
-      " '2026-11-29T10:00:01.123+02:00', '2026-11-29',"
-      " '0F8FAD5B-D9CB-469F-A165-70867728950E')",
-      "INSERT INTO fbmq_types (i) VALUES (2)",
-  });
+  SqlServerExec(
+      conn_,
+      {
+          "DROP TABLE IF EXISTS fbmq_types",
+          "CREATE TABLE fbmq_types (i INT, b BIGINT, bit BIT, d FLOAT, n "
+          "DECIMAL(30,10),"
+          " s NVARCHAR(100), t NVARCHAR(MAX), bl VARBINARY(10), dt DATETIME,"
+          " dt2 DATETIME2(7), dto DATETIMEOFFSET(3), dd DATE, g "
+          "UNIQUEIDENTIFIER)",
+          "INSERT INTO fbmq_types VALUES (1, -9000000000, 1, 0.1, 0.5,"
+          " NCHAR(252) + NCHAR(241) + NCHAR(55357) + NCHAR(56832),"
+          " REPLICATE(CAST(N'x' AS NVARCHAR(MAX)), 50000), 0x00FF,"
+          " '2026-11-29T10:00:01.123', '2026-11-29T10:00:01.1234567',"
+          " '2026-11-29T10:00:01.123+02:00', '2026-11-29',"
+          " '0F8FAD5B-D9CB-469F-A165-70867728950E')",
+          "INSERT INTO fbmq_types (i) VALUES (2)",
+      });
   std::string error;
   auto conn = OpenSqlServer(conn_, &error);
   ASSERT_TRUE(conn.ok()) << error;
-  const Table t = ReadAll(**conn, "SELECT * FROM fbmq_types ORDER BY i", {}, &error);
+  const Table t =
+      ReadAll(**conn, "SELECT * FROM fbmq_types ORDER BY i", {}, &error);
   ASSERT_EQ(t.size(), 2u) << error;
   EXPECT_EQ(t[0][0], (Cell{ValueType::kInteger, "1"}));
   EXPECT_EQ(t[0][1], (Cell{ValueType::kInteger, "-9000000000"}));
@@ -703,10 +747,12 @@ TEST_F(SqlServerTest, ReadsEachType) {
   EXPECT_EQ(t[0][7], (Cell{ValueType::kBlob, std::string("\0\xFF", 2)}));
   EXPECT_EQ(t[0][8], (Cell{ValueType::kText, "2026-11-29T10:00:01.123"}));
   EXPECT_EQ(t[0][9], (Cell{ValueType::kText, "2026-11-29T10:00:01.1234567"}));
-  EXPECT_EQ(t[0][10], (Cell{ValueType::kText, "2026-11-29T10:00:01.123+02:00"}));
+  EXPECT_EQ(t[0][10],
+            (Cell{ValueType::kText, "2026-11-29T10:00:01.123+02:00"}));
   EXPECT_EQ(t[0][11], (Cell{ValueType::kText, "2026-11-29"}));
   EXPECT_EQ(t[0][12].text.size(), 36u);
-  for (size_t c = 1; c < t[1].size(); ++c) EXPECT_EQ(t[1][c].type, ValueType::kNull);
+  for (size_t c = 1; c < t[1].size(); ++c)
+    EXPECT_EQ(t[1][c].type, ValueType::kNull);
 }
 
 TEST_F(SqlServerTest, TextIsUtf8BothWays) {
@@ -715,7 +761,8 @@ TEST_F(SqlServerTest, TextIsUtf8BothWays) {
   std::string error;
   auto conn = OpenSqlServer(conn_, &error);
   ASSERT_TRUE(conn.ok()) << error;
-  const std::string made = "NCHAR(252) + NCHAR(241) + NCHAR(55357) + NCHAR(56832)";
+  const std::string made =
+      "NCHAR(252) + NCHAR(241) + NCHAR(55357) + NCHAR(56832)";
   EXPECT_EQ(ReadAll(**conn, "SELECT " + made + " AS s", {}, &error),
             (Table{{{ValueType::kText, want}}}));
   EXPECT_EQ(ReadAll(**conn, "SELECT 1 AS x WHERE ? = " + made,
@@ -804,11 +851,14 @@ TEST_F(SqlServerTest, LongTextKeepsEveryCharacter) {
   // Around the driver's buffer size, where a pair may be split in two.
   for (const int n : {16380, 16381, 16382, 16383, 16384, 32766}) {
     const Table t = ReadAll(**conn,
-                            "SELECT REPLICATE(CAST(N'x' AS NVARCHAR(MAX)), " + std::to_string(n) +
+                            "SELECT REPLICATE(CAST(N'x' AS NVARCHAR(MAX)), " +
+                                std::to_string(n) +
                                 ") + NCHAR(55357) + NCHAR(56832) + N'y' AS s",
                             {}, &error);
     ASSERT_EQ(t.size(), 1u) << error;
-    EXPECT_TRUE(t[0][0].text == std::string(static_cast<size_t>(n), 'x') + "😀y") << n;
+    EXPECT_TRUE(t[0][0].text ==
+                std::string(static_cast<size_t>(n), 'x') + "😀y")
+        << n;
   }
 }
 
@@ -822,8 +872,9 @@ TEST_F(SqlServerTest, AServerMayStartWithTcp) {
 }
 
 TEST_F(SqlServerTest, AReadIsRolledBackUnlessItCommits) {
-  SqlServerExec(conn_, {"DROP TABLE IF EXISTS fbmq_w", "CREATE TABLE fbmq_w (i INT)",
-                        "INSERT INTO fbmq_w VALUES (1)"});
+  SqlServerExec(conn_,
+                {"DROP TABLE IF EXISTS fbmq_w", "CREATE TABLE fbmq_w (i INT)",
+                 "INSERT INTO fbmq_w VALUES (1)"});
   std::string error;
   {
     auto conn = OpenSqlServer(conn_, &error);
@@ -833,8 +884,10 @@ TEST_F(SqlServerTest, AReadIsRolledBackUnlessItCommits) {
   }
   auto check = OpenSqlServer(conn_, &error);
   ASSERT_TRUE(check.ok()) << error;
-  EXPECT_EQ(ReadAll(**check, "SELECT count(*) AS n FROM fbmq_w", {}, &error)[0][0].text,
-            "1");
+  EXPECT_EQ(
+      ReadAll(**check, "SELECT count(*) AS n FROM fbmq_w", {}, &error)[0][0]
+          .text,
+      "1");
 }
 
 TEST_F(SqlServerTest, RealsAreExact) {
@@ -873,13 +926,15 @@ TEST_F(SqlServerTest, TheConnectionNamesNoDriverOrFile) {
 TEST_F(SqlServerTest, TheCursorReadsOnlyNewRows) {
   std::vector<std::string> setup = {
       "DROP TABLE IF EXISTS fbmq_c",
-      "CREATE TABLE fbmq_c (id BIGINT, ts DATETIME, ts2 DATETIME2(7), n DECIMAL(10,2),"
+      "CREATE TABLE fbmq_c (id BIGINT, ts DATETIME, ts2 DATETIME2(7), n "
+      "DECIMAL(10,2),"
       " s NVARCHAR(20))"};
   std::string values = "INSERT INTO fbmq_c VALUES ";
   for (int i = 1; i <= 100; ++i) {
     if (i > 1) values += ",";
-    values += "(" + std::to_string(i) + ", DATEADD(ms, " + std::to_string(i * 10) +
-              ", '2026-01-01'), DATEADD(ns, " + std::to_string(i * 100) +
+    values += "(" + std::to_string(i) + ", DATEADD(ms, " +
+              std::to_string(i * 10) + ", '2026-01-01'), DATEADD(ns, " +
+              std::to_string(i * 100) +
               ", CAST('2026-01-01' AS DATETIME2(7))), " + std::to_string(i) +
               " / 100.0, RIGHT('0000' + CAST(" + std::to_string(i) +
               " AS NVARCHAR(5)), 5))";
@@ -891,21 +946,26 @@ TEST_F(SqlServerTest, TheCursorReadsOnlyNewRows) {
   ASSERT_TRUE(conn.ok()) << error;
   const Dialect& d = DialectFor("sqlserver");
   const std::vector<std::pair<const char*, ValueType>> cols = {
-      {"id", ValueType::kInteger}, {"ts", ValueType::kText},
-      {"ts2", ValueType::kText}, {"n", ValueType::kReal}, {"s", ValueType::kText}};
+      {"id", ValueType::kInteger},
+      {"ts", ValueType::kText},
+      {"ts2", ValueType::kText},
+      {"n", ValueType::kReal},
+      {"s", ValueType::kText}};
   for (size_t index = 0; index < cols.size(); ++index) {
     ReadSql r;
     r.table = "dbo.fbmq_c";
     r.cursor_column = cols[index].first;
     r.limit = 90;
     std::string last;
-    ReadAll(**conn, BuildReadSql(r, d), {}, &error, static_cast<int>(index), &last);
+    ReadAll(**conn, BuildReadSql(r, d), {}, &error, static_cast<int>(index),
+            &last);
     ASSERT_TRUE(error.empty()) << error;
     r.limit = 0;
     r.has_after = true;
-    const Table rest =
-        ReadAll(**conn, BuildReadSql(r, d), {{cols[index].second, last}}, &error);
-    EXPECT_EQ(rest.size(), 10u) << cols[index].first << " after " << last << " " << error;
+    const Table rest = ReadAll(**conn, BuildReadSql(r, d),
+                               {{cols[index].second, last}}, &error);
+    EXPECT_EQ(rest.size(), 10u)
+        << cols[index].first << " after " << last << " " << error;
   }
 }
 

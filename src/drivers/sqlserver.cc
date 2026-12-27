@@ -14,9 +14,6 @@
 // time), and refuses any key it does not know, so a config cannot make
 // unixODBC load a library or read a DSN file.
 
-#if defined(_WIN32)
-#include <windows.h>
-#endif
 #include <sql.h>
 #include <sqlext.h>
 
@@ -48,7 +45,9 @@ constexpr SQLSMALLINT kSqlTimestampOffset = -155;
 // time (msodbcsql's SQL_SS_TIME2).
 constexpr SQLSMALLINT kSqlTime2 = -154;
 
-bool Ok(SQLRETURN rc) { return rc == SQL_SUCCESS || rc == SQL_SUCCESS_WITH_INFO; }
+bool Ok(SQLRETURN rc) {
+  return rc == SQL_SUCCESS || rc == SQL_SUCCESS_WITH_INFO;
+}
 
 std::string Diagnostics(SQLSMALLINT type, SQLHANDLE handle) {
   std::string out;
@@ -131,8 +130,17 @@ std::vector<SQLWCHAR> ToUtf16(std::string_view s) {
 }
 
 // How a column is fetched.
-enum class Fetch : uint8_t { kInteger, kBit, kDouble, kNumeric, kTimestamp,
-                             kDate, kOffset, kBinary, kText };
+enum class Fetch : uint8_t {
+  kInteger,
+  kBit,
+  kDouble,
+  kNumeric,
+  kTimestamp,
+  kDate,
+  kOffset,
+  kBinary,
+  kText
+};
 
 struct Column {
   std::string name;
@@ -241,10 +249,10 @@ class OdbcRows final : public Rows {
         if (Ok(rc) && ind != SQL_NULL_DATA) {
           reals_[c] = v;
           char buf[32];
-          const auto r = columns_[c].is_float
-                             ? std::to_chars(buf, buf + sizeof(buf),
-                                             static_cast<float>(v))
-                             : std::to_chars(buf, buf + sizeof(buf), v);
+          const auto r =
+              columns_[c].is_float
+                  ? std::to_chars(buf, buf + sizeof(buf), static_cast<float>(v))
+                  : std::to_chars(buf, buf + sizeof(buf), v);
           out.assign(buf, r.ptr);
         }
         break;
@@ -304,7 +312,8 @@ class OdbcRows final : public Rows {
           if (!ParseDecimal(out, &reals_[c])) reals_[c] = 0;
         }
         if (!nulls_[c] && columns_[c].fetch == Fetch::kOffset) {
-          // "2026-11-29 10:00:01.1234567 +02:00" -> "...T10:00:01.1234567+02:00".
+          // "2026-11-29 10:00:01.1234567 +02:00" ->
+          // "...T10:00:01.1234567+02:00".
           if (out.size() > 10 && out[10] == ' ') out[10] = 'T';
           const size_t sp = out.rfind(' ');
           if (sp != std::string::npos && sp > 10) out.erase(sp, 1);
@@ -488,9 +497,9 @@ class OdbcConnection final : public Connection {
         // As text, which SQL Server converts to the column's type exactly.
         numbers[i] = p.text;
         lens[i] = static_cast<SQLLEN>(numbers[i].size());
-        rc = SQLBindParameter(stmt, n, SQL_PARAM_INPUT, SQL_C_CHAR,
-                              SQL_VARCHAR, numbers[i].size(), 0,
-                              numbers[i].data(), lens[i], &lens[i]);
+        rc = SQLBindParameter(stmt, n, SQL_PARAM_INPUT, SQL_C_CHAR, SQL_VARCHAR,
+                              numbers[i].size(), 0, numbers[i].data(), lens[i],
+                              &lens[i]);
       } else {
         // ASCII as VARCHAR: SQL Server then compares with the column's own
         // rules, the ones ORDER BY uses. An NVARCHAR value would turn a
@@ -501,10 +510,10 @@ class OdbcConnection final : public Connection {
             })) {
           numbers[i] = p.text;
           lens[i] = static_cast<SQLLEN>(numbers[i].size());
-          rc = SQLBindParameter(
-              stmt, n, SQL_PARAM_INPUT, SQL_C_CHAR, SQL_VARCHAR,
-              std::max<size_t>(numbers[i].size(), 1), 0, numbers[i].data(),
-              lens[i], &lens[i]);
+          rc = SQLBindParameter(stmt, n, SQL_PARAM_INPUT, SQL_C_CHAR,
+                                SQL_VARCHAR,
+                                std::max<size_t>(numbers[i].size(), 1), 0,
+                                numbers[i].data(), lens[i], &lens[i]);
           if (!Ok(rc)) return fail(StatusCode::kSourceError);
           continue;
         }
@@ -512,8 +521,8 @@ class OdbcConnection final : public Connection {
         std::vector<SQLWCHAR>& w = texts.back();
         lens[i] = static_cast<SQLLEN>((w.size() - 1) * sizeof(SQLWCHAR));
         rc = SQLBindParameter(stmt, n, SQL_PARAM_INPUT, SQL_C_WCHAR,
-                              SQL_WVARCHAR, w.size() - 1, 0, w.data(),
-                              lens[i], &lens[i]);
+                              SQL_WVARCHAR, w.size() - 1, 0, w.data(), lens[i],
+                              &lens[i]);
       }
       if (!Ok(rc)) return fail(StatusCode::kSourceError);
     }
@@ -572,7 +581,8 @@ Result<std::unique_ptr<Connection>> OpenSqlServer(std::string_view text,
   std::string full = "Driver=" + OdbcValue(OdbcDriver()) + ";";
   for (const auto& [k, v] : settings) {
     // FreeTDS does not know the "tcp:" that Microsoft's strings may have.
-    const bool tcp = k == "server" && (v.starts_with("tcp:") || v.starts_with("TCP:"));
+    const bool tcp =
+        k == "server" && (v.starts_with("tcp:") || v.starts_with("TCP:"));
     full += k + "=" + OdbcValue(tcp ? v.substr(4) : v) + ";";
   }
 
@@ -595,8 +605,8 @@ Result<std::unique_ptr<Connection>> OpenSqlServer(std::string_view text,
   // Wiped after use: it holds the password.
   std::fill(full.begin(), full.end(), '\0');
   const SQLRETURN rc =
-      SQLDriverConnectW(dbc, nullptr, wide.data(), SQL_NTS, nullptr, 0,
-                        nullptr, SQL_DRIVER_NOPROMPT);
+      SQLDriverConnectW(dbc, nullptr, wide.data(), SQL_NTS, nullptr, 0, nullptr,
+                        SQL_DRIVER_NOPROMPT);
   std::fill(wide.begin(), wide.end(), 0);
   if (!Ok(rc)) {
     error->assign(Diagnostics(SQL_HANDLE_DBC, dbc));

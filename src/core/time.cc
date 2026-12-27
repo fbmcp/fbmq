@@ -172,8 +172,10 @@ bool WallTimeToNs(int64_t secs, int64_t frac_ns, bool has_zone,
                   int offset_minutes, int64_t* ns, uint16_t* flags) {
   // Nanoseconds in int64 reach about 292 years either side of 1970, so a
   // time far outside them fails here, before anything can overflow.
-  constexpr int64_t kMax = std::numeric_limits<int64_t>::max() / 1'000'000'000 - 1;
-  constexpr int64_t kMin = std::numeric_limits<int64_t>::min() / 1'000'000'000 + 1;
+  constexpr int64_t kMax =
+      std::numeric_limits<int64_t>::max() / 1'000'000'000 - 1;
+  constexpr int64_t kMin =
+      std::numeric_limits<int64_t>::min() / 1'000'000'000 + 1;
   if (secs > kMax + 86400 || secs < kMin - 86400) return false;
   if (!has_zone) secs -= static_cast<int64_t>(offset_minutes) * 60;
   if (secs > kMax || secs < kMin) return false;

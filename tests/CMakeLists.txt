@@ -104,9 +104,12 @@ if(FBMQ_WITH_POSTGRES)
     endif()
   endif()
 
+  # Two properties, not one list: gtest_discover_tests of older CMake loses
+  # the second item of a list.
   gtest_discover_tests(fbmq_pg_tests
     DISCOVERY_MODE PRE_TEST
     PROPERTIES
-      ENVIRONMENT "FBMQ_LICENSE=${FBMQ_TEST_LICENSE};FBMQ_TEST_POSTGRES=${FBMQ_TEST_POSTGRES}"
+      ENVIRONMENT "FBMQ_LICENSE=${FBMQ_TEST_LICENSE}"
+      ENVIRONMENT_MODIFICATION "FBMQ_TEST_POSTGRES=set:${FBMQ_TEST_POSTGRES}"
       ${pg_fixture})
 endif()

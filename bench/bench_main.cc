@@ -6,8 +6,9 @@
 //   fbmq_bench sqlite <database file> [rows]
 //   fbmq_bench duckdb <database file> [rows]
 //   fbmq_bench postgres <libpq connection string> [rows]
-//   fbmq_bench mysql "host=... port=... user=... password=... database=..." [rows]
-//   fbmq_bench sqlserver "Server=...;Port=...;Database=...;UID=...;PWD=..." [rows]
+//   fbmq_bench mysql "host=... port=... user=... password=... database=..."
+//   [rows] fbmq_bench sqlserver
+//   "Server=...;Port=...;Database=...;UID=...;PWD=..." [rows]
 //
 // The table `events` is created with `rows` rows (default 3,000,000) when
 // it is missing or has another number of rows. Every engine gets the same
@@ -114,7 +115,8 @@ bool CreatePostgres(const std::string& info, int64_t rows) {
         "   'slow query on orders','connection reset by peer',"
         "   'user \"admin\" signed in'])[(g * 7) % 5 + 1],"
         " (g % 1000) / 7.0, CASE WHEN g % 50 = 0 THEN 500 ELSE 200 END"
-        " FROM generate_series(1, " + std::to_string(rows) + ") g;";
+        " FROM generate_series(1, " +
+        std::to_string(rows) + ") g;";
     for (const char* step : {sql.c_str(), "VACUUM ANALYZE events"}) {
       r = PQexec(c, step);
       ok = PQresultStatus(r) == PGRES_COMMAND_OK;
@@ -174,14 +176,19 @@ bool CreateDuckdb(const std::string& path, int64_t rows) {
   duckdb_destroy_result(&r);
   if (!same) {
     const std::string sql =
-        std::string("CREATE OR REPLACE TABLE events AS SELECT g AS id,"
-                    " TIMESTAMP '2026-11-01' + to_microseconds((g // 10) *"
-                    " 1000000 + (g % 10) * 100000) AS ts,"
-                    " ([") + FBMQ_LEVEL(g) + "])[g % 5 + 1] AS level,"
-                    " 'web-' || (g % 37) AS host, ([" + kMsgs +
+        std::string(
+            "CREATE OR REPLACE TABLE events AS SELECT g AS id,"
+            " TIMESTAMP '2026-11-01' + to_microseconds((g // 10) *"
+            " 1000000 + (g % 10) * 100000) AS ts,"
+            " ([") +
+        FBMQ_LEVEL(g) +
+        "])[g % 5 + 1] AS level,"
+        " 'web-' || (g % 37) AS host, ([" +
+        kMsgs +
         "])[(g * 7) % 5 + 1] AS msg, (g % 1000) / 7.0 AS latency_ms,"
         " CASE WHEN g % 50 = 0 THEN 500 ELSE 200 END AS status"
-        " FROM range(1, " + std::to_string(rows + 1) + ") t(g)";
+        " FROM range(1, " +
+        std::to_string(rows + 1) + ") t(g)";
     ok = duckdb_query(c, sql.c_str(), &r) == DuckDBSuccess;
     if (!ok) std::fprintf(stderr, "%s\n", duckdb_result_error(&r));
     duckdb_destroy_result(&r);
@@ -218,9 +225,10 @@ uint64_t PlainDuckdb(const std::string& path) {
       void* data = duckdb_vector_get_data(v);
       for (idx_t i = 0; i < n; ++i) {
         if (!duckdb_validity_row_is_valid(valid, i)) continue;
-        bytes += text ? duckdb_string_t_length(
-                            static_cast<duckdb_string_t*>(data)[i])
-                      : 8;
+        bytes +=
+            text
+                ? duckdb_string_t_length(static_cast<duckdb_string_t*>(data)[i])
+                : 8;
       }
     }
     duckdb_destroy_data_chunk(&chunk);
@@ -286,23 +294,30 @@ bool CreateMysql(const std::string& info, int64_t rows) {
       from += std::string(", fbmq_bench_digits ") + names[k];
     }
     const std::string sql =
-        std::string("INSERT INTO events SELECT g,"
-                    " TIMESTAMPADD(MICROSECOND, (g % 10) * 100000,"
-                    " TIMESTAMPADD(SECOND, g DIV 10, '2026-11-01')),"
-                    " ELT(g % 5 + 1, ") + FBMQ_LEVEL(g) + "), CONCAT('web-', g % 37),"
-        " ELT((g * 7) % 5 + 1, " + kMsgs + "), (g % 1000) / 7e0,"
-        " IF(g % 50 = 0, 500, 200) FROM (SELECT " + g + " + 1 AS g FROM " +
-        from + ") n WHERE g <= " + std::to_string(rows);
+        std::string(
+            "INSERT INTO events SELECT g,"
+            " TIMESTAMPADD(MICROSECOND, (g % 10) * 100000,"
+            " TIMESTAMPADD(SECOND, g DIV 10, '2026-11-01')),"
+            " ELT(g % 5 + 1, ") +
+        FBMQ_LEVEL(g) +
+        "), CONCAT('web-', g % 37),"
+        " ELT((g * 7) % 5 + 1, " +
+        kMsgs +
+        "), (g % 1000) / 7e0,"
+        " IF(g % 50 = 0, 500, 200) FROM (SELECT " +
+        g + " + 1 AS g FROM " + from + ") n WHERE g <= " + std::to_string(rows);
     for (const std::string& q :
          {std::string("DROP TABLE IF EXISTS events"),
           std::string("CREATE TABLE events (id BIGINT PRIMARY KEY,"
                       " ts DATETIME(3), level VARCHAR(8), host VARCHAR(16),"
                       " msg VARCHAR(64), latency_ms DOUBLE, status INT)"
                       " CHARACTER SET utf8mb4"),
-          // A plain table: MySQL cannot read one temporary table twice in a query.
+          // A plain table: MySQL cannot read one temporary table twice in a
+          // query.
           std::string("DROP TABLE IF EXISTS fbmq_bench_digits"),
           std::string("CREATE TABLE fbmq_bench_digits (i INT)"),
-          std::string("INSERT INTO fbmq_bench_digits VALUES (0),(1),(2),(3),(4),(5),(6),(7),(8),(9)"),
+          std::string("INSERT INTO fbmq_bench_digits VALUES "
+                      "(0),(1),(2),(3),(4),(5),(6),(7),(8),(9)"),
           sql, std::string("DROP TABLE fbmq_bench_digits"),
           std::string("ANALYZE TABLE events")}) {
       if (mysql_query(m, q.c_str()) != 0) {
@@ -360,14 +375,15 @@ struct Odbc {
     SQLSetEnvAttr(env, SQL_ATTR_ODBC_VERSION,
                   reinterpret_cast<SQLPOINTER>(SQL_OV_ODBC3), 0);
     SQLAllocHandle(SQL_HANDLE_DBC, env, &dbc);
-    const SQLRETURN rc = SQLDriverConnect(
-        dbc, nullptr, reinterpret_cast<SQLCHAR*>(full.data()), SQL_NTS,
-        nullptr, 0, nullptr, SQL_DRIVER_NOPROMPT);
+    const SQLRETURN rc =
+        SQLDriverConnect(dbc, nullptr, reinterpret_cast<SQLCHAR*>(full.data()),
+                         SQL_NTS, nullptr, 0, nullptr, SQL_DRIVER_NOPROMPT);
     if (!SQL_SUCCEEDED(rc)) {
       SQLCHAR state[6], msg[512];
       SQLINTEGER native;
       SQLSMALLINT n;
-      SQLGetDiagRec(SQL_HANDLE_DBC, dbc, 1, state, &native, msg, sizeof(msg), &n);
+      SQLGetDiagRec(SQL_HANDLE_DBC, dbc, 1, state, &native, msg, sizeof(msg),
+                    &n);
       std::fprintf(stderr, "%s\n", msg);
       return false;
     }
@@ -376,13 +392,15 @@ struct Odbc {
   }
   bool Exec(const std::string& sql) {
     SQLFreeStmt(st, SQL_CLOSE);
-    const SQLRETURN rc =
-        SQLExecDirect(st, reinterpret_cast<SQLCHAR*>(const_cast<char*>(sql.c_str())), SQL_NTS);
+    const SQLRETURN rc = SQLExecDirect(
+        st, reinterpret_cast<SQLCHAR*>(const_cast<char*>(sql.c_str())),
+        SQL_NTS);
     if (!SQL_SUCCEEDED(rc) && rc != SQL_NO_DATA) {
       SQLCHAR state[6], msg[512];
       SQLINTEGER native;
       SQLSMALLINT n;
-      SQLGetDiagRec(SQL_HANDLE_STMT, st, 1, state, &native, msg, sizeof(msg), &n);
+      SQLGetDiagRec(SQL_HANDLE_STMT, st, 1, state, &native, msg, sizeof(msg),
+                    &n);
       std::fprintf(stderr, "%s\n", msg);
       return false;
     }
@@ -394,7 +412,8 @@ bool CreateSqlServer(const std::string& info, int64_t rows) {
   Odbc o;
   if (!o.Open(info)) return false;
   bool same = false;
-  if (o.Exec("SELECT count_big(*) FROM events") && SQL_SUCCEEDED(SQLFetch(o.st))) {
+  if (o.Exec("SELECT count_big(*) FROM events") &&
+      SQL_SUCCEEDED(SQLFetch(o.st))) {
     SQLBIGINT n = 0;
     SQLGetData(o.st, 1, SQL_C_SBIGINT, &n, sizeof(n), nullptr);
     same = n == rows;
@@ -427,7 +446,8 @@ uint64_t PlainSqlServer(const std::string& info) {
   while (SQL_SUCCEEDED(SQLFetch(o.st))) {
     for (SQLUSMALLINT k = 1; k <= cols; ++k) {
       SQLLEN ind = 0;
-      if (SQL_SUCCEEDED(SQLGetData(o.st, k, SQL_C_CHAR, buf, sizeof(buf), &ind)) &&
+      if (SQL_SUCCEEDED(
+              SQLGetData(o.st, k, SQL_C_CHAR, buf, sizeof(buf), &ind)) &&
           ind > 0) {
         bytes += static_cast<uint64_t>(ind);
       }
@@ -555,8 +575,9 @@ int main(int argc, char** argv) {
   for (const Case& c : cases) {
     auto s = fbmq::Session::Create(ctx, c.spec);
     if (!s.ok()) {
-      std::fprintf(stderr, "%s: %s\n", c.name,
-                   std::string(fbmq::StatusCodeName(s.status().code())).c_str());
+      std::fprintf(
+          stderr, "%s: %s\n", c.name,
+          std::string(fbmq::StatusCodeName(s.status().code())).c_str());
       return 1;
     }
     uint64_t kept = 0;
@@ -569,7 +590,8 @@ int main(int argc, char** argv) {
       if (!r.ok()) std::fprintf(stderr, "%s\n", std::string(r.error()).c_str());
     });
     // Only the filter drops rows; match tags only mark them.
-    if (std::string(c.name) != "filter" && kept != static_cast<uint64_t>(rows)) {
+    if (std::string(c.name) != "filter" &&
+        kept != static_cast<uint64_t>(rows)) {
       std::fprintf(stderr, "%s: read %llu rows, not %lld\n", c.name,
                    static_cast<unsigned long long>(kept),
                    static_cast<long long>(rows));

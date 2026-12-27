@@ -35,9 +35,9 @@ When constructing `fbmq::Context(ContextOptions)`, `ResolveAndVerify` checks sou
 4. `FBMQ_LICENSE_FILE` environment variable (file path; returns `kMissing` if unreadable)
 5. Standard candidate paths (`DefaultCandidatePaths`):
    - `./fbmq.lic` (current working directory)
-   - `<directory of libfbmq>/fbmq.lic` (via `dladdr` on Unix or `GetModuleFileNameW` on Windows)
+   - `<directory of libfbmq>/fbmq.lic` (via `dladdr`)
    - `<directory of executable>/fbmq.lic` (macOS via `_NSGetExecutablePath`)
-   - `/etc/fbm/fbmq.lic` (Unix) or `%ProgramData%\fbm\fbmq.lic` (Windows)
+   - `/etc/fbm/fbmq.lic`
 
 ## License States and Runtime Enforcement
 

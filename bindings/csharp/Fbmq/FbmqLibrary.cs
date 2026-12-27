@@ -25,7 +25,7 @@ public static class FbmqLibrary
 
     /// <summary>The library's file name on this platform, such as libfbmq.dylib.</summary>
     public static string FileName { get; } =
-        OperatingSystem.IsWindows() ? "fbmq.dll" : OperatingSystem.IsMacOS() ? "libfbmq.dylib" : "libfbmq.so";
+        OperatingSystem.IsMacOS() ? "libfbmq.dylib" : "libfbmq.so";
 
     internal static void Register()
     {
@@ -53,7 +53,7 @@ public static class FbmqLibrary
 
     private static string GetRuntimeIdentifier()
     {
-        string os = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "osx" : "linux";
+        string os = OperatingSystem.IsMacOS() ? "osx" : "linux";
         string arch = RuntimeInformation.ProcessArchitecture switch
         {
             Architecture.X64 => "x64",

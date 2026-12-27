@@ -132,11 +132,11 @@ FBMQ_API void fbmq_source_init(fbmq_source* source);
 
 /* filter may be NULL (keep every row). tags: up to 63 match tags; probes:
  * up to 4096 (an explain session). raw: fbmq_raw. */
-FBMQ_API fbmq_status fbmq_session_create(
-    const fbmq_context* ctx, const fbmq_source* source,
-    const fbmq_filter* filter, const fbmq_filter* const* tags,
-    size_t tag_count, const fbmq_filter* const* probes, size_t probe_count,
-    int raw, fbmq_session** out);
+FBMQ_API fbmq_status
+fbmq_session_create(const fbmq_context* ctx, const fbmq_source* source,
+                    const fbmq_filter* filter, const fbmq_filter* const* tags,
+                    size_t tag_count, const fbmq_filter* const* probes,
+                    size_t probe_count, int raw, fbmq_session** out);
 FBMQ_API void fbmq_session_destroy(fbmq_session* s);
 
 typedef struct fbmq_read_request {

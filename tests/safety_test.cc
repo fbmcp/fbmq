@@ -8,9 +8,10 @@
 #include <string>
 #include <vector>
 
-#include "fbmq/fbmq.h"
 #include "gtest/gtest.h"
 #include "tests/test_db.h"
+
+#include "fbmq/fbmq.h"
 
 namespace fbmq {
 namespace {
@@ -32,7 +33,8 @@ TEST(SafetyTest, NamesAreQuotedNeverRunAsSql) {
   const std::string before = FileBytes(db.path());
   Context ctx;
   SessionSpec spec;
-  spec.source = {.driver = "sqlite", .connection = db.path(),
+  spec.source = {.driver = "sqlite",
+                 .connection = db.path(),
                  .table = "x; DROP TABLE t; --"};
   auto s = MustCreate(ctx, spec);
   Results r = s->Read();
@@ -106,8 +108,8 @@ TEST(SafetyTest, TheDatabaseIsOpenedReadOnly) {
   Context ctx;
   SessionSpec spec;
   // A query that would create a temporary table if writes were possible.
-  spec.source = {.driver = "sqlite", .connection = db.path(),
-                 .query = "SELECT * FROM t"};
+  spec.source = {
+      .driver = "sqlite", .connection = db.path(), .query = "SELECT * FROM t"};
   auto s = MustCreate(ctx, spec);
   Results r = s->Read();
   ASSERT_TRUE(r.ok()) << r.error();

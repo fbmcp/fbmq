@@ -83,8 +83,8 @@ bool QuoteQualified(std::string_view name, const Dialect& dialect,
   for (;;) {
     const size_t dot = name.find('.', start);
     const std::string_view part = name.substr(
-        start, dot == std::string_view::npos ? std::string_view::npos
-                                             : dot - start);
+        start,
+        dot == std::string_view::npos ? std::string_view::npos : dot - start);
     if (!QuoteIdentifier(part, dialect, out)) return false;
     if (dot == std::string_view::npos) return true;
     out->push_back('.');

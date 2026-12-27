@@ -56,7 +56,7 @@ struct Column {
   my_bool error = 0;
   bool is_unsigned = false;
   bool is_float = false;  // 32 bits: shown with its own shortest digits.
-  int64_t integer = 0;  // As uint64_t for an unsigned column.
+  int64_t integer = 0;    // As uint64_t for an unsigned column.
   double real = 0;
   // A number as text.
   char number[32] = {};
@@ -199,7 +199,8 @@ class MysqlRows final : public Rows {
   int64_t integer(size_t c) const override { return columns_[c].integer; }
   double real(size_t c) const override {
     const Column& col = columns_[c];
-    if (col.huge) return static_cast<double>(static_cast<uint64_t>(col.integer));
+    if (col.huge)
+      return static_cast<double>(static_cast<uint64_t>(col.integer));
     if (col.fetch != Fetch::kText) return col.real;
     double d = 0;  // A DECIMAL, kept as text.
     return ParseDecimal(text(c), &d) ? d : 0;
@@ -260,8 +261,8 @@ Column Describe(const MYSQL_FIELD& f) {
     case MYSQL_TYPE_VAR_STRING:
     case MYSQL_TYPE_VARCHAR:
       // BLOB, BINARY and VARBINARY have the binary character set.
-      out.type = f.charsetnr == kBinaryCharset ? ValueType::kBlob
-                                               : ValueType::kText;
+      out.type =
+          f.charsetnr == kBinaryCharset ? ValueType::kBlob : ValueType::kText;
       break;
     default:
       // Dates and times ("2026-11-29 10:00:01.123456"), JSON, ENUM, SET.
@@ -377,7 +378,8 @@ Result<std::unique_ptr<Connection>> OpenMysql(std::string_view text,
   }
   unsigned port = 0;
   if (const std::string* p = Find(s, "port")) {
-    const auto [ptr, ec] = std::from_chars(p->data(), p->data() + p->size(), port);
+    const auto [ptr, ec] =
+        std::from_chars(p->data(), p->data() + p->size(), port);
     if (ec != std::errc() || ptr != p->data() + p->size() || port > 65535) {
       error->assign("port must be a number");
       return Status(StatusCode::kInvalidArgument);
@@ -385,7 +387,8 @@ Result<std::unique_ptr<Connection>> OpenMysql(std::string_view text,
   }
   unsigned timeout = 15;
   if (const std::string* t = Find(s, "connect-timeout")) {
-    const auto [ptr, ec] = std::from_chars(t->data(), t->data() + t->size(), timeout);
+    const auto [ptr, ec] =
+        std::from_chars(t->data(), t->data() + t->size(), timeout);
     if (ec != std::errc() || ptr != t->data() + t->size()) {
       error->assign("connect-timeout must be a number of seconds");
       return Status(StatusCode::kInvalidArgument);

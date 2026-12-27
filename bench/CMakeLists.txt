@@ -19,7 +19,5 @@ if(FBMQ_WITH_SQLSERVER)
     "FBMQ_SQLSERVER_ODBC_DRIVER_DEFAULT=\"${FBMQ_SQLSERVER_ODBC_DRIVER_DEFAULT}\"")
 endif()
 fbmq_set_ipo(fbmq_bench)
-if(NOT MSVC)
-  target_compile_options(fbmq_bench PRIVATE
-    $<$<CONFIG:Release,RelWithDebInfo>:-O3>)
-endif()
+target_compile_options(fbmq_bench PRIVATE
+  $<$<CONFIG:Release,RelWithDebInfo>:-O3>)

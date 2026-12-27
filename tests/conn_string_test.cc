@@ -12,8 +12,8 @@ namespace {
 TEST(ConnStringTest, ReadsKeyValues) {
   Settings s;
   std::string error;
-  ASSERT_TRUE(ParseKeyValues("Host=db  port = 3306 password='a b\\'c' user=r\\ x",
-                             &s, &error))
+  ASSERT_TRUE(ParseKeyValues(
+      "Host=db  port = 3306 password='a b\\'c' user=r\\ x", &s, &error))
       << error;
   ASSERT_EQ(s.size(), 4u);
   EXPECT_EQ(s[0], (std::pair<std::string, std::string>{"host", "db"}));
@@ -29,8 +29,8 @@ TEST(ConnStringTest, ReadsKeyValues) {
 TEST(ConnStringTest, ReadsOdbc) {
   Settings s;
   std::string error;
-  ASSERT_TRUE(ParseOdbc("Server=db,1433; Database = shop;PWD={a;b}}c};", &s,
-                        &error))
+  ASSERT_TRUE(
+      ParseOdbc("Server=db,1433; Database = shop;PWD={a;b}}c};", &s, &error))
       << error;
   ASSERT_EQ(s.size(), 3u);
   EXPECT_EQ(s[0], (std::pair<std::string, std::string>{"server", "db,1433"}));

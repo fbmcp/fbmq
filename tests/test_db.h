@@ -5,7 +5,6 @@
 #ifndef FBMQ_TESTS_TEST_DB_H_
 #define FBMQ_TESTS_TEST_DB_H_
 
-#include <sqlite3.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -15,8 +14,11 @@
 #include <utility>
 #include <vector>
 
-#include "fbmq/fbmq.h"
+#include <sqlite3.h>
+
 #include "gtest/gtest.h"
+
+#include "fbmq/fbmq.h"
 
 namespace fbmq {
 

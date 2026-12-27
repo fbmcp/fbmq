@@ -19,7 +19,7 @@ Each driver is compiled into `fbmq` by default and can be toggled at CMake confi
 ## Prerequisites
 
 - CMake >= 3.24
-- C++20 and C11 compiler (Clang, GCC, or MSVC)
+- C++20 and C11 compiler (Clang or GCC)
 - Optional PCRE2 (`pcre2-8`) for `Filter::Regex` (`FBMQ_WITH_PCRE2=AUTO` by default)
 - Client headers and libraries for each enabled database driver
 - .NET 8 SDK or newer to build the C# binding (`bindings/csharp/Fbmq/Fbmq.csproj`)
@@ -66,6 +66,14 @@ Run the benchmark harness:
 
 ```bash
 ./build/release/bench/fbmq_bench sqlite /tmp/events.db 3000000
+```
+
+## Format and Lint
+
+```bash
+scripts/lint.sh                        # check every source file (needs uv)
+scripts/lint.sh --fix                  # fix what the tools can fix
+git config core.hooksPath .githooks    # once per clone: run the check before every commit
 ```
 
 ## Documentation

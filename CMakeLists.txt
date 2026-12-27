@@ -161,7 +161,6 @@ target_include_directories(fbmq_objects PRIVATE
   ${PROJECT_SOURCE_DIR}/include
   ${PROJECT_SOURCE_DIR})
 target_compile_definitions(fbmq_objects PRIVATE
-  FBMQ_BUILDING_LIBRARY
   FBMQ_BUILD_EPOCH=${FBMQ_BUILD_EPOCH})
 if(FBMQ_WITH_SQLITE)
   target_compile_definitions(fbmq_objects PRIVATE FBMQ_WITH_SQLITE)
@@ -226,14 +225,10 @@ endfunction()
 
 fbmq_add_library(fbmq STATIC)
 add_library(fbmq::fbmq ALIAS fbmq)
-if(WIN32)
-  set_target_properties(fbmq PROPERTIES OUTPUT_NAME fbmq_static)
-endif()
 
 if(FBMQ_BUILD_SHARED)
   fbmq_add_library(fbmq_shared SHARED)
   fbmq_hide_pcre2_symbols(fbmq_shared)
-  target_compile_definitions(fbmq_shared INTERFACE FBMQ_SHARED)
   set_target_properties(fbmq_shared PROPERTIES
     OUTPUT_NAME fbmq
     VERSION ${PROJECT_VERSION}

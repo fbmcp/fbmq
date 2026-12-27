@@ -1,6 +1,6 @@
 # SQL Server Driver
 
-Implemented in `src/drivers/sqlserver.cc` and enabled by default via `-DFBMQ_WITH_SQLSERVER=ON` (defines `FBMQ_WITH_SQLSERVER`). Links against ODBC (`unixODBC` on Unix, system ODBC on Windows).
+Implemented in `src/drivers/sqlserver.cc` and enabled by default via `-DFBMQ_WITH_SQLSERVER=ON` (defines `FBMQ_WITH_SQLSERVER`). Links against ODBC (`unixODBC`).
 
 ## Driver Selection and Connection String
 

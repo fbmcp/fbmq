@@ -1,13 +1,13 @@
 // Author: Ioannis Brant-Ioannidis
 
-#include "fbmq/fbmq_c.h"
-
 #include <cstddef>
 #include <string>
 #include <vector>
 
 #include "gtest/gtest.h"
 #include "tests/test_db.h"
+
+#include "fbmq/fbmq_c.h"
 
 extern "C" int fbmq_capi_smoke(void);
 
@@ -43,9 +43,9 @@ TEST(CapiTest, ReadsThroughTheCApi) {
   fbmq_filter* tag = fbmq_filter_attribute("id", 1, "1", 1, 0);
   const fbmq_filter* tags[] = {tag};
   fbmq_session* s = nullptr;
-  ASSERT_EQ(fbmq_session_create(ctx, &src, f, tags, 1, nullptr, 0,
-                                FBMQ_RAW_JSON, &s),
-            FBMQ_OK);
+  ASSERT_EQ(
+      fbmq_session_create(ctx, &src, f, tags, 1, nullptr, 0, FBMQ_RAW_JSON, &s),
+      FBMQ_OK);
 
   fbmq_read_request req;
   fbmq_read_request_init(&req);

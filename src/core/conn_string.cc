@@ -17,9 +17,7 @@ std::string Lower(std::string_view s) {
   return out;
 }
 
-bool IsSpace(char c) {
-  return c == ' ' || c == '\t' || c == '\n' || c == '\r';
-}
+bool IsSpace(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
 
 std::string_view Trim(std::string_view s) {
   while (!s.empty() && IsSpace(s.front())) s.remove_prefix(1);
@@ -90,7 +88,8 @@ bool ParseOdbc(std::string_view text, Settings* out, std::string* error) {
   while (i < n) {
     const size_t eq = text.find('=', i);
     const size_t semi = text.find(';', i);
-    if (semi != std::string_view::npos && (eq == std::string_view::npos || semi < eq)) {
+    if (semi != std::string_view::npos &&
+        (eq == std::string_view::npos || semi < eq)) {
       // An empty setting ("a=1;;b=2") or only spaces.
       if (!Trim(text.substr(i, semi - i)).empty()) {
         error->assign("expected key=value in the connection string");
@@ -162,9 +161,8 @@ bool ParseOdbc(std::string_view text, Settings* out, std::string* error) {
 }
 
 std::string OdbcValue(std::string_view value) {
-  const bool plain =
-      !value.empty() &&
-      value.find_first_of(";{}= \t") == std::string_view::npos;
+  const bool plain = !value.empty() &&
+                     value.find_first_of(";{}= \t") == std::string_view::npos;
   if (plain) return std::string(value);
   std::string out = "{";
   for (char c : value) {

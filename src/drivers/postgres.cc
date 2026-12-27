@@ -17,13 +17,13 @@
 
 #include <charconv>
 #include <condition_variable>
-#include <deque>
-#include <mutex>
-#include <thread>
 #include <cstdint>
+#include <deque>
 #include <limits>
+#include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -160,7 +160,7 @@ class PgRows final : public Rows {
 
   ValueType type(size_t c) const override {
     return PQgetisnull(res_, row_, static_cast<int>(c)) != 0 ? ValueType::kNull
-                                                              : types_[c];
+                                                             : types_[c];
   }
 
   std::string_view text(size_t c) const override {
@@ -194,7 +194,8 @@ class PgRows final : public Rows {
     // NaN and Infinity, or anything else, are not a number: NaN, which
     // the engine counts as a bad time.
     double d = 0;
-    if (!ParseDecimal(text(c), &d)) return std::numeric_limits<double>::quiet_NaN();
+    if (!ParseDecimal(text(c), &d))
+      return std::numeric_limits<double>::quiet_NaN();
     return d;
   }
 
@@ -256,7 +257,6 @@ class PgConnection final : public Connection {
  public:
   explicit PgConnection(PGconn* conn) : conn_(conn) {}
   ~PgConnection() override { PQfinish(conn_); }
-
 
   Result<std::unique_ptr<Rows>> Query(std::string_view sql,
                                       std::span<const Param> params,
@@ -336,11 +336,7 @@ Result<std::unique_ptr<Connection>> OpenPostgres(std::string_view conninfo,
     PQconninfoFree(options);
     return Status(StatusCode::kInvalidArgument);
   }
-#ifdef _WIN32
-  constexpr const char* kNoFile = "NUL";
-#else
   constexpr const char* kNoFile = "/dev/null";
-#endif
   // No ~/.pgpass and no service file: an empty file for each. Before
   // libpq 18 a service file is read only for a service, which the string
   // may not name (PGSERVICE in the environment still can).

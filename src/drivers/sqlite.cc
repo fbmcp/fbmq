@@ -5,8 +5,6 @@
 // must be one read-only statement: SQLite itself says whether it could
 // write (sqlite3_stmt_readonly), and nothing may follow it.
 
-#include <sqlite3.h>
-
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -16,6 +14,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#include <sqlite3.h>
 
 #include "src/core/number.h"
 #include "src/drivers/driver.h"
@@ -162,9 +162,8 @@ class SqliteConnection final : public Connection {
                                       std::string* error) override {
     sqlite3_stmt* stmt = nullptr;
     const char* tail = nullptr;
-    const int rc =
-        sqlite3_prepare_v3(db_, sql.data(), static_cast<int>(sql.size()), 0,
-                           &stmt, &tail);
+    const int rc = sqlite3_prepare_v3(
+        db_, sql.data(), static_cast<int>(sql.size()), 0, &stmt, &tail);
     if (rc != SQLITE_OK) {
       error->assign(sqlite3_errmsg(db_));
       return Status(StatusCode::kSourceError, rc);
@@ -207,9 +206,8 @@ Result<std::unique_ptr<Connection>> OpenSqlite(std::string_view path,
   const std::string file(path);
   sqlite3* db = nullptr;
   // No URI names: a path is always a file, never "file:...?mode=rw".
-  const int rc = sqlite3_open_v2(file.c_str(), &db,
-                                 SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX,
-                                 nullptr);
+  const int rc = sqlite3_open_v2(
+      file.c_str(), &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nullptr);
   if (rc != SQLITE_OK) {
     error->assign(db != nullptr ? sqlite3_errmsg(db) : "cannot open");
     sqlite3_close_v2(db);

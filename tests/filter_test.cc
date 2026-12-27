@@ -5,9 +5,10 @@
 #include <string>
 #include <vector>
 
-#include "fbmq/fbmq.h"
 #include "gtest/gtest.h"
 #include "tests/test_db.h"
+
+#include "fbmq/fbmq.h"
 
 namespace fbmq {
 namespace {
@@ -48,12 +49,13 @@ TEST(FilterTest, TextPredicates) {
   EXPECT_EQ(Keep(db, Filter::AttrEquals("level", "ERROR")), V{"3"});
   EXPECT_EQ(Keep(db, Filter::AttrEquals("level", "error", Case::kInsensitive)),
             (V{"3", "4"}));
-  EXPECT_EQ(Keep(db, Filter::Text(FieldRef::Attr("msg"), TextOp::kPrefix,
-                                  "slow")),
-            V{"2"});
+  EXPECT_EQ(
+      Keep(db, Filter::Text(FieldRef::Attr("msg"), TextOp::kPrefix, "slow")),
+      V{"2"});
   EXPECT_EQ(Keep(db, Filter::AttrContains("msg", "timeout")), V{"3"});
-  EXPECT_EQ(Keep(db, Filter::AttrContains("msg", "TIMEOUT", Case::kInsensitive)),
-            (V{"2", "3"}));
+  EXPECT_EQ(
+      Keep(db, Filter::AttrContains("msg", "TIMEOUT", Case::kInsensitive)),
+      (V{"2", "3"}));
   // A NULL column is a missing attribute: "".
   EXPECT_EQ(Keep(db, Filter::Exists(FieldRef::Attr("host"))),
             (V{"1", "2", "4"}));

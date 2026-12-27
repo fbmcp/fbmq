@@ -29,7 +29,7 @@ Zero-copy batch view (`fbmq_batch_view`):
 - Grants `InternalsVisibleTo("Fbmcp.Native.Tests")` for ABI layout verification tests.
 - **Native library resolution (`FbmqLibrary`):** Registers a `DllImportResolver` that checks:
   1. `FBMQ_LIBRARY` environment variable (fails immediately if set and unloadable).
-  2. `<AppContext.BaseDirectory>/runtimes/<rid>/native/<FileName>` (`fbmq.dll`, `libfbmq.dylib`, or `libfbmq.so`).
+  2. `<AppContext.BaseDirectory>/runtimes/<rid>/native/<FileName>` (`libfbmq.dylib` or `libfbmq.so`).
   3. Default .NET native library search paths.
 - **Managed types:**
   - `FbmqContext`: Wraps `fbmq_context`, exposes `Version`, `GetLicenseInfo()`, and static `VerifyLicense(token)`.

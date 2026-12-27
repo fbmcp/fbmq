@@ -4,7 +4,7 @@
 
 - [README.md](./README.md) — Starter overview of `fbmq`, supported drivers, prerequisites, and build/test commands.
 - [AGENTS.md](./AGENTS.md) — Mandatory rules for documenting and modifying `fbmq`, repository layout, and exact build/test commands.
-- [docs/architecture.md](./docs/architecture.md) — Internal architecture of `fbmq`, covering build targets, driver abstraction, SQL generation, columnar batches, filter compilation, safety controls, C/C# bindings, and licensing.
+- [docs/architecture.md](./docs/architecture.md) — Internal architecture of `fbmq`, covering build targets, driver abstraction, SQL generation, columnar batches, filter compilation, safety controls, C/C# bindings, licensing, and releases.
 - [docs/system-architecture.md](./docs/system-architecture.md) — How `fbmq` integrates into `fbmcp-suite`, including dynamic loading by `fbmcp-w`, container runtime dependencies, `fbmcp-l` licensing, and the end-to-end ingestion flow.
 
 ## Feature Documentation

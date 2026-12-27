@@ -62,8 +62,7 @@ LicenseInfo VerifyLicense(std::string_view token) {
       license::DefaultPublicKeys();
   return license::VerifyToken(token, "fbmq", kVersionMajor, keys,
                               license::CurrentUnixSeconds(),
-                              license::BuildEpochUnix(),
-                              license::RevokedJtis())
+                              license::BuildEpochUnix(), license::RevokedJtis())
       .info;
 }
 
@@ -86,8 +85,7 @@ Status Context::license_status() const {
 // Batches
 // ---------------------------------------------------------------------------
 
-std::string_view RecordBatch::attribute(size_t i,
-                                        std::string_view key) const {
+std::string_view RecordBatch::attribute(size_t i, std::string_view key) const {
   const uint32_t begin = attr_begin_[i];
   const uint32_t end = begin + attr_count_[i];
   for (uint32_t a = begin; a < end; ++a) {
@@ -516,8 +514,7 @@ Result<std::unique_ptr<Session>> Session::Create(const Context& ctx,
   if (spec.tags.size() > kMaxTags || spec.probes.size() > kMaxProbes) {
     return Status(StatusCode::kLimitExceeded);
   }
-  if (src.time_offset_minutes < -24 * 60 ||
-      src.time_offset_minutes > 24 * 60) {
+  if (src.time_offset_minutes < -24 * 60 || src.time_offset_minutes > 24 * 60) {
     return Status(StatusCode::kInvalidArgument);
   }
 
@@ -636,8 +633,8 @@ Results Session::Read(const ReadRequest& request,
   }
 
   const bool tagged = !s.parts.empty();
-  BatchWriter writer(names, s.spec.raw == RawText::kJson, tagged,
-                     s.probe_words, request.input_index);
+  BatchWriter writer(names, s.spec.raw == RawText::kJson, tagged, s.probe_words,
+                     request.input_index);
   std::vector<RecordBatch>& collected = ResultsAccess::Batches(&out);
   uint64_t seen = 0, matched = 0, tag_only = 0, bad_times = 0;
   std::optional<std::string> cursor;
@@ -696,9 +693,9 @@ Results Session::Read(const ReadRequest& request,
               ok = false;
               break;
             case Rows::TimeKind::kNotATime:
-              ok = internal::ParseTimeText(rows.text(c),
-                                           src.time_offset_minutes,
-                                           src.time_unit, &ts, &tf);
+              ok =
+                  internal::ParseTimeText(rows.text(c), src.time_offset_minutes,
+                                          src.time_unit, &ts, &tf);
               break;
           }
           if (!ok) tf = kTimeNone;
@@ -726,8 +723,8 @@ Results Session::Read(const ReadRequest& request,
       if (!s.probes.empty()) {
         uint64_t* bits = writer.probes(row);
         for (size_t k = 0; k < s.probes.size(); ++k) {
-          if (s.probes[k].Matches(b, row)) bits[k / 64] |= uint64_t{1}
-                                                           << (k % 64);
+          if (s.probes[k].Matches(b, row))
+            bits[k / 64] |= uint64_t{1} << (k % 64);
         }
       }
     } else if (!s.filter.match_all()) {

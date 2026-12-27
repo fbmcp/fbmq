@@ -248,14 +248,11 @@ void fbmq_filter_destroy(fbmq_filter* f) { delete f; }
 
 void fbmq_source_init(fbmq_source* source) { *source = fbmq_source{}; }
 
-fbmq_status fbmq_session_create(const fbmq_context* ctx,
-                                const fbmq_source* source,
-                                const fbmq_filter* filter,
-                                const fbmq_filter* const* tags,
-                                size_t tag_count,
-                                const fbmq_filter* const* probes,
-                                size_t probe_count, int raw,
-                                fbmq_session** out) {
+fbmq_status fbmq_session_create(
+    const fbmq_context* ctx, const fbmq_source* source,
+    const fbmq_filter* filter, const fbmq_filter* const* tags, size_t tag_count,
+    const fbmq_filter* const* probes, size_t probe_count, int raw,
+    fbmq_session** out) {
   if (ctx == nullptr || source == nullptr || out == nullptr ||
       (tag_count != 0 && tags == nullptr) ||
       (probe_count != 0 && probes == nullptr) ||
@@ -303,9 +300,8 @@ void fbmq_read_request_init(fbmq_read_request* request) {
   *request = fbmq_read_request{};
 }
 
-size_t fbmq_session_sql(const fbmq_session* s,
-                        const fbmq_read_request* request, char* buf,
-                        size_t cap) {
+size_t fbmq_session_sql(const fbmq_session* s, const fbmq_read_request* request,
+                        char* buf, size_t cap) {
   if (s == nullptr) return 0;
   const std::string sql = s->s->Sql(ToRequest(request));
   CopyCString(buf, buf != nullptr ? cap : 0, sql);
@@ -322,8 +318,8 @@ fbmq_results* fbmq_session_read_each(const fbmq_session* s,
                                      const fbmq_read_request* request,
                                      fbmq_batch_fn fn, void* user) {
   if (s == nullptr || fn == nullptr) return nullptr;
-  fbmq::Results r = s->s->Read(
-      ToRequest(request), [fn, user](const fbmq::RecordBatch& b) {
+  fbmq::Results r =
+      s->s->Read(ToRequest(request), [fn, user](const fbmq::RecordBatch& b) {
         fbmq_batch_view v;
         ToView(b, &v);
         const auto tags = b.tag_masks();
@@ -370,8 +366,7 @@ size_t fbmq_results_batch_count(const fbmq_results* r) {
 
 fbmq_status fbmq_results_batch(const fbmq_results* r, size_t batch_index,
                                fbmq_batch_view* out) {
-  if (r == nullptr || out == nullptr ||
-      batch_index >= r->r.batches().size()) {
+  if (r == nullptr || out == nullptr || batch_index >= r->r.batches().size()) {
     return FBMQ_INVALID_ARGUMENT;
   }
   ToView(r->r.batches()[batch_index], out);

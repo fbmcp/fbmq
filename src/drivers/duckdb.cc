@@ -139,8 +139,9 @@ void AppendHuge(duckdb_hugeint h, std::string* out) {
     hi = ~hi + (lo == 0 ? 1 : 0);
   }
   // Divided by ten in 32-bit parts: not every compiler has a 128-bit type.
-  uint32_t part[4] = {static_cast<uint32_t>(hi >> 32), static_cast<uint32_t>(hi),
-                      static_cast<uint32_t>(lo >> 32), static_cast<uint32_t>(lo)};
+  uint32_t part[4] = {
+      static_cast<uint32_t>(hi >> 32), static_cast<uint32_t>(hi),
+      static_cast<uint32_t>(lo >> 32), static_cast<uint32_t>(lo)};
   char buf[48];
   char* p = buf + sizeof(buf);
   do {
@@ -312,7 +313,8 @@ class DuckRows final : public Rows {
 
   void Read(size_t c) {
     uint64_t* validity = validity_[c];
-    nulls_[c] = validity != nullptr && !duckdb_validity_row_is_valid(validity, row_);
+    nulls_[c] =
+        validity != nullptr && !duckdb_validity_row_is_valid(validity, row_);
     huge_[c] = false;
     time_[c] = TimeKind::kNotATime;
     std::string& out = values_[c];
@@ -360,7 +362,8 @@ class DuckRows final : public Rows {
         const duckdb_hugeint h = At<duckdb_hugeint>(c);
         AppendHuge(h, &out);
         if ((h.upper == 0 && h.lower <= static_cast<uint64_t>(INT64_MAX)) ||
-            (h.upper == -1 && h.lower >= static_cast<uint64_t>(INT64_MAX) + 1)) {
+            (h.upper == -1 &&
+             h.lower >= static_cast<uint64_t>(INT64_MAX) + 1)) {
           ints_[c] = static_cast<int64_t>(h.lower);
         } else {
           huge_[c] = true;
@@ -370,7 +373,8 @@ class DuckRows final : public Rows {
       }
       case DUCKDB_TYPE_FLOAT:
       case DUCKDB_TYPE_DOUBLE: {
-        const double d = col.id == DUCKDB_TYPE_FLOAT ? At<float>(c) : At<double>(c);
+        const double d =
+            col.id == DUCKDB_TYPE_FLOAT ? At<float>(c) : At<double>(c);
         reals_[c] = d;
         if (std::isnan(d)) {
           out = "NaN";
@@ -379,10 +383,10 @@ class DuckRows final : public Rows {
         } else {
           char buf[32];
           // A FLOAT with its own shortest digits.
-          const auto r = col.id == DUCKDB_TYPE_FLOAT
-                             ? std::to_chars(buf, buf + sizeof(buf),
-                                             static_cast<float>(d))
-                             : std::to_chars(buf, buf + sizeof(buf), d);
+          const auto r =
+              col.id == DUCKDB_TYPE_FLOAT
+                  ? std::to_chars(buf, buf + sizeof(buf), static_cast<float>(d))
+                  : std::to_chars(buf, buf + sizeof(buf), d);
           out.assign(buf, r.ptr);
         }
         break;
@@ -442,14 +446,16 @@ class DuckRows final : public Rows {
       case DUCKDB_TYPE_UUID: {
         // Stored with the top bit flipped, so UUIDs sort as text does.
         duckdb_hugeint h = At<duckdb_hugeint>(c);
-        const uint64_t hi = static_cast<uint64_t>(h.upper) ^ (uint64_t{1} << 63);
+        const uint64_t hi =
+            static_cast<uint64_t>(h.upper) ^ (uint64_t{1} << 63);
         char buf[40];
-        std::snprintf(buf, sizeof(buf), "%08x-%04x-%04x-%04x-%012llx",
-                      static_cast<unsigned>(hi >> 32),
-                      static_cast<unsigned>((hi >> 16) & 0xFFFF),
-                      static_cast<unsigned>(hi & 0xFFFF),
-                      static_cast<unsigned>(h.lower >> 48),
-                      static_cast<unsigned long long>(h.lower & 0xFFFFFFFFFFFFULL));
+        std::snprintf(
+            buf, sizeof(buf), "%08x-%04x-%04x-%04x-%012llx",
+            static_cast<unsigned>(hi >> 32),
+            static_cast<unsigned>((hi >> 16) & 0xFFFF),
+            static_cast<unsigned>(hi & 0xFFFF),
+            static_cast<unsigned>(h.lower >> 48),
+            static_cast<unsigned long long>(h.lower & 0xFFFFFFFFFFFFULL));
         out = buf;
         break;
       }
@@ -689,7 +695,8 @@ Result<std::unique_ptr<Connection>> OpenDuckdb(std::string_view path,
   }
   duckdb_database db = nullptr;
   char* open_error = nullptr;
-  const duckdb_state os = duckdb_open_ext(file.c_str(), &db, config, &open_error);
+  const duckdb_state os =
+      duckdb_open_ext(file.c_str(), &db, config, &open_error);
   duckdb_destroy_config(&config);
   if (os != DuckDBSuccess) {
     error->assign(open_error != nullptr ? open_error : "cannot open");
@@ -702,7 +709,8 @@ Result<std::unique_ptr<Connection>> OpenDuckdb(std::string_view path,
     error->assign("cannot connect to the DuckDB file");
     return Status(StatusCode::kSourceError);
   }
-  return std::unique_ptr<Connection>(std::make_unique<DuckConnection>(db, conn));
+  return std::unique_ptr<Connection>(
+      std::make_unique<DuckConnection>(db, conn));
 }
 
 }  // namespace fbmq::internal

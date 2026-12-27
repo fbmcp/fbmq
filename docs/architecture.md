@@ -6,16 +6,15 @@
 
 `CMakeLists.txt` defines three core library targets:
 
-- `fbmq_objects` (`OBJECT`): Compiles all core, engine, C API, license, and enabled driver sources once with `-fno-exceptions`, `-fno-rtti` (`/EHs-c- /GR-` on MSVC), hidden symbol visibility (`CXX_VISIBILITY_PRESET hidden`), and position-independent code.
-- `fbmq` (`STATIC`, alias `fbmq::fbmq`): Static archive built from `fbmq_objects` (named `fbmq_static` on Windows).
-- `fbmq_shared` (`SHARED`, alias `fbmq::fbmq_shared`, controlled by `FBMQ_BUILD_SHARED=ON`): Shared library (`libfbmq.so`, `libfbmq.dylib`, or `fbmq.dll`, version `4.0.0`, SOVERSION `4`). On macOS with `FBMQ_PCRE2_STATIC=ON`, PCRE2 symbols are hidden with `-unexported_symbol,_pcre2_*`.
+- `fbmq_objects` (`OBJECT`): Compiles all core, engine, C API, license, and enabled driver sources once with `-fno-exceptions`, `-fno-rtti`, hidden symbol visibility (`CXX_VISIBILITY_PRESET hidden`), and position-independent code.
+- `fbmq` (`STATIC`, alias `fbmq::fbmq`): Static archive built from `fbmq_objects`.
+- `fbmq_shared` (`SHARED`, alias `fbmq::fbmq_shared`, controlled by `FBMQ_BUILD_SHARED=ON`): Shared library (`libfbmq.so` or `libfbmq.dylib`, version `4.0.0`, SOVERSION `4`). On macOS with `FBMQ_PCRE2_STATIC=ON`, PCRE2 symbols are hidden with `-unexported_symbol,_pcre2_*`.
 
 Compiler hardening (`cmake/FbmqHardening.cmake`, controlled by `FBMQ_HARDEN=ON`, disabled in sanitizer/fuzzer builds):
 - Unix: `-fstack-protector-strong`, `-fstack-clash-protection` (when supported).
 - Linux non-Debug: `-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2`, `-Wl,-z,relro`, `-Wl,-z,now`, `-Wl,-z,noexecstack`.
-- MSVC: `/GS`, `/guard:cf`, `/DYNAMICBASE`, `/NXCOMPAT`.
 
-Release builds enable LTO (`FBMQ_LTO=ON` when supported and not under sanitizers) and strip dead code and symbols (`-Wl,-s -Wl,--gc-sections` on Linux, `-Wl,-x -Wl,-S -Wl,-dead_strip` on macOS, `/DEBUG:NONE /OPT:REF /OPT:ICF` on MSVC). `src/license/license.cc` and `src/license/ed25519_verify.cc` receive additional section and optimization flags (`FBMQ_OBFUSCATE_FLAGS`).
+Release builds enable LTO (`FBMQ_LTO=ON` when supported and not under sanitizers) and strip dead code and symbols (`-Wl,-s -Wl,--gc-sections` on Linux, `-Wl,-x -Wl,-S -Wl,-dead_strip` on macOS). `src/license/license.cc` and `src/license/ed25519_verify.cc` receive additional section and optimization flags (`FBMQ_OBFUSCATE_FLAGS`).
 
 ## Core Data Flow
 
@@ -94,7 +93,7 @@ Session::Read(ReadRequest, [BatchCallback])
 
 ## Safety and Connection Validation
 
-`src/core/conn_string.cc` parses `mysql` (`ParseKeyValues`) and `sqlserver` (`ParseOdbc`) connection strings and enforces an explicit key allow-list (`OnlyKeys`) with duplicate-key rejection. PostgreSQL parses via `PQconninfoParse`, requires `host` or `hostaddr`, rejects `service`/`servicefile`/`passfile`, and forces `passfile` (and `servicefile` on libpq >= 18) to `/dev/null` (`NUL` on Windows). SQLite opens with `SQLITE_OPEN_READONLY` (no URI mode), `SQLITE_DBCONFIG_DEFENSIVE`, disabled extension loading, disabled double-quoted string literals, `PRAGMA query_only = 1`, and checks `sqlite3_stmt_readonly`. DuckDB opens with `access_mode=READ_ONLY`, `enable_external_access=false`, disabled extension auto-install/autoload, and `lock_configuration=true`.
+`src/core/conn_string.cc` parses `mysql` (`ParseKeyValues`) and `sqlserver` (`ParseOdbc`) connection strings and enforces an explicit key allow-list (`OnlyKeys`) with duplicate-key rejection. PostgreSQL parses via `PQconninfoParse`, requires `host` or `hostaddr`, rejects `service`/`servicefile`/`passfile`, and forces `passfile` (and `servicefile` on libpq >= 18) to `/dev/null`. SQLite opens with `SQLITE_OPEN_READONLY` (no URI mode), `SQLITE_DBCONFIG_DEFENSIVE`, disabled extension loading, disabled double-quoted string literals, `PRAGMA query_only = 1`, and checks `sqlite3_stmt_readonly`. DuckDB opens with `access_mode=READ_ONLY`, `enable_external_access=false`, disabled extension auto-install/autoload, and `lock_configuration=true`.
 
 ## C ABI and C# Binding
 
@@ -105,3 +104,15 @@ Session::Read(ReadRequest, [BatchCallback])
 ## Licensing and Attestation
 
 `src/license/license.cc` and `src/license/ed25519_verify.cc` implement offline `FBM1.<base64url-json>.<base64url-ed25519-sig>` verification against masked Ed25519 public keys from `src/license/pubkeys.generated.h`. `Context` resolves and verifies the license once; `Session::Create` and `Session::Read` run an O(1) expiry check (`CheckCachedLicense`). `fbmq_attest` runs a positive and negative Ed25519 self-test and returns a SHA-512 digest binding the product name, version, caller 32-byte nonce, and primary public key.
+
+## Releases
+
+Pushing a tag `vX.Y.Z` starts `.github/workflows/release.yml`; branch pushes and pull requests start nothing.
+
+1. `version` fails unless the tag equals the version in `CMakeLists.txt`.
+2. `ci` (`.github/workflows/ci.yml`) installs the client libraries with `scripts/install-deps.sh` and runs the test suite with the `release`, `asan`, and `tsan` presets on Linux x64 and with `release` on Linux arm64. The PostgreSQL tests start their own server. It then builds the package `fbmq-X.Y.Z-<platform>.tar.gz` for `linux-x64` and `linux-arm64`, each on its own runner, with PCRE2 linked in statically and LTO off so the static library holds plain object code. The package carries `libduckdb.so` next to `libfbmq.so`, which finds it through an `$ORIGIN` run path, because no apt repository has DuckDB. The other client libraries (`libpq`, SQLite, MariaDB Connector/C, unixODBC) come from the machine that runs it. The job loads `libfbmq.so` from the package to prove no library or symbol is missing.
+3. `publish` checks the package names, writes `fbmq-X.Y.Z-SHA256SUMS.txt`, and creates the GitHub release with every package.
+
+`scripts/sign-manifest.mjs` writes `integrity.json` into each package: an Ed25519-signed `FBMINT1` token with the size and SHA-512 digest of every file. `scripts/verify-manifest.mjs` checks it before the package is archived.
+
+The workflow reads three repository secrets: `FBMQ_LICENSE` (a license for the tests), `INTEGRITY_SIGNING_KEY`, and `INTEGRITY_KEY_ID`.

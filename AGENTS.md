@@ -22,7 +22,7 @@ CMakeLists.txt               # Top-level CMake (v4.0.0, C++20, C11, static + sha
 CMakePresets.json            # Configure, build, and test presets (release, relwithdebinfo, debug, asan, tsan)
 cmake/
   FbmqFlags.cmake            # Compiler warnings, -fno-exceptions, -fno-rtti, sanitizers, LTO, strip flags
-  FbmqHardening.cmake        # Stack protector, stack clash protection, FORTIFY_SOURCE=2, RELRO, CFG
+  FbmqHardening.cmake        # Stack protector, stack clash protection, FORTIFY_SOURCE=2, RELRO
   Pcre2.cmake                # Optional PCRE2 discovery and static symbol hiding
 include/fbmq/
   export.h                   # FBMQ_API symbol visibility macro
@@ -65,14 +65,24 @@ tests/
   postgres_server.cmake      # CTest fixture managing a local PostgreSQL instance
   *.cc / capi_smoke.c        # Unit, safety, driver, C API, and license tests
 testdata/license/            # License test vectors and expired sample license
+scripts/
+  install-deps.sh            # Installs the client libraries on Ubuntu 24.04
+  sign-manifest.mjs          # Signs a release package's file list
+  verify-manifest.mjs        # Checks a signed release package
+.github/workflows/           # Release pipeline (release.yml) and its builds, tests, and packages (ci.yml)
 ```
 
 ## Engineering Constraints
 
-- **No exceptions and no RTTI in library code:** `fbmq_objects` compiles with `-fno-exceptions -fno-rtti` (Unix) or `/EHs-c- /GR-` with `_HAS_EXCEPTIONS=0` (MSVC). All recoverable failures return `Status` or `Result<T>`.
+- **No exceptions and no RTTI in library code:** `fbmq_objects` compiles with `-fno-exceptions -fno-rtti`. All recoverable failures return `Status` or `Result<T>`.
 - **Symbol visibility:** Default visibility is hidden (`CXX_VISIBILITY_PRESET hidden`). Public entry points must be marked `FBMQ_API`.
 - **C ABI compatibility:** `src/capi/fbmq_c.cc` enforces layout and enum parity with `static_assert`s. Any change to `Span`, `AttrSpan`, `StatusCode`, `LicenseState`, `RawText`, `TimeUnit`, or `Action` must stay aligned across `include/fbmq/*.h`, `src/capi/fbmq_c.cc`, and `bindings/csharp/Fbmq/`.
 - **Safety invariants:** Every driver must quote identifiers via `Dialect`, parameterize cursor values, validate connection-string keys against an explicit allow-list (or strip forbidden keys in `libpq`), and enforce read-only execution wherever the database engine supports it.
+
+## Format and Lint
+
+- Run `scripts/lint.sh --fix` after every change; `scripts/lint.sh` must pass. The release pipeline runs it as the `lint` job, and `.githooks/pre-commit` runs it before a commit in clones where `git config core.hooksPath .githooks` is set.
+- `scripts/lint.sh` uses fixed tool versions. It skips vendored and generated files.
 
 ## Build and Test Commands
 

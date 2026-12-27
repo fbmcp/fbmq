@@ -16,7 +16,7 @@ Drivers never pass arbitrary unvalidated connection options straight to client l
 
 - **SQLite:** Opens paths directly with `SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX` (no URI parsing).
 - **DuckDB:** Rejects empty paths and `:memory:`; opens only local files with `access_mode=READ_ONLY`, `enable_external_access=false`, `autoinstall_known_extensions=false`, `autoload_known_extensions=false`, and `lock_configuration=true`.
-- **PostgreSQL:** Parses with `PQconninfoParse`, requires `host` or `hostaddr`, rejects `service`, `servicefile`, and `passfile`, and explicitly overrides `passfile` (and `servicefile` on libpq >= 18) to `/dev/null` (`NUL` on Windows).
+- **PostgreSQL:** Parses with `PQconninfoParse`, requires `host` or `hostaddr`, rejects `service`, `servicefile`, and `passfile`, and explicitly overrides `passfile` (and `servicefile` on libpq >= 18) to `/dev/null`.
 - **MySQL/MariaDB:** Parses with `ParseKeyValues` and allows only `host`, `port`, `user`, `password`, `database`, `ssl-mode`, `ssl-ca`, and `connect-timeout` (no duplicates, no NUL bytes). Disables `MYSQL_OPT_LOCAL_INFILE`, multi-statements, and option files.
 - **SQL Server:** Parses with `ParseOdbc` and allows only `server`, `port`, `database`, `uid`, `pwd`, `encrypt`, `trustservercertificate`, `tds_version`, `app`, `applicationintent`, and `logintimeout` (no duplicates, no NUL bytes). Rejects `driver`, `dsn`, `filedsn`, and `savefile`. Zero-fills the assembled UTF-8 and UTF-16 connection strings in memory immediately after `SQLDriverConnectW`.
 
@@ -35,5 +35,4 @@ Drivers never pass arbitrary unvalidated connection options straight to client l
 - Enabled by default (`FBMQ_HARDEN=ON`, automatically off in sanitizer/fuzzer builds):
   - Unix: `-fstack-protector-strong`, `-fstack-clash-protection` (when supported).
   - Linux non-Debug: `-D_FORTIFY_SOURCE=2`, `-Wl,-z,relro`, `-Wl,-z,now`, `-Wl,-z,noexecstack`.
-  - MSVC: `/GS`, `/guard:cf`, `/DYNAMICBASE`, `/NXCOMPAT`.
 - Library objects compile with `-fno-exceptions -fno-rtti` and hidden symbol visibility (`CXX_VISIBILITY_PRESET hidden`).

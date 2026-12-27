@@ -3,7 +3,6 @@
 // The PostgreSQL driver, against a real server (FBMQ_TEST_POSTGRES; see
 // tests/CMakeLists.txt). Each test works in a schema of its own.
 
-#include <libpq-fe.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -14,9 +13,12 @@
 #include <utility>
 #include <vector>
 
+#include <libpq-fe.h>
+
+#include "gtest/gtest.h"
+
 #include "fbmq/fbmq.h"
 #include "fbmq/fbmq_c.h"
-#include "gtest/gtest.h"
 
 namespace fbmq {
 namespace {
@@ -55,8 +57,8 @@ class TestPg {
                     << PQerrorMessage(c);
     } else {
       PQsetNoticeProcessor(c, [](void*, const char*) {}, nullptr);
-      PGresult* r = PQexec(
-          c, ("SET search_path TO " + schema_ + "; " + sql).c_str());
+      PGresult* r =
+          PQexec(c, ("SET search_path TO " + schema_ + "; " + sql).c_str());
       const ExecStatusType st = PQresultStatus(r);
       if (st != PGRES_COMMAND_OK && st != PGRES_TUPLES_OK) {
         ADD_FAILURE() << PQresultErrorMessage(r) << "\n" << sql;
@@ -218,8 +220,7 @@ TEST(PostgresTest, TheCursorReadsOnlyNewRows) {
   spec.source.cursor_column = "q";
   Results q = MustCreate(ctx, spec)->Read({.max_rows = 1});
   EXPECT_EQ(*q.cursor(), "r:0.33333333333333333333");
-  EXPECT_EQ(MustCreate(ctx, spec)->Read({.after = q.cursor()}).rows_seen(),
-            5u);
+  EXPECT_EQ(MustCreate(ctx, spec)->Read({.after = q.cursor()}).rows_seen(), 5u);
 }
 
 TEST(PostgresTest, ANaNOrInfinityCursorStillWorks) {

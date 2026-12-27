@@ -127,8 +127,12 @@ enum class RawText : uint8_t {
 };
 
 // The unit of a time column stored as a number.
-enum class TimeUnit : uint8_t { kSeconds, kMilliseconds, kMicroseconds,
-                                kNanoseconds };
+enum class TimeUnit : uint8_t {
+  kSeconds,
+  kMilliseconds,
+  kMicroseconds,
+  kNanoseconds
+};
 
 // Where the rows come from.
 struct SourceSpec {

@@ -7,9 +7,10 @@
 #include <thread>
 #include <vector>
 
-#include "fbmq/fbmq.h"
 #include "gtest/gtest.h"
 #include "tests/test_db.h"
+
+#include "fbmq/fbmq.h"
 
 namespace fbmq {
 namespace {
@@ -61,12 +62,10 @@ TEST(ReadTest, RawTextIsTheRowAsJson) {
   Results r = s->Read();
   ASSERT_TRUE(r.ok());
   const RecordBatch& b = r.batches()[0];
-  EXPECT_EQ(b.raw(0),
-            R"({"id":1,"status":"ok","amount":10.5,)"
-            R"("created_at":"2026-11-29T10:00:00Z","note":null})");
-  EXPECT_EQ(b.raw(2),
-            R"({"id":3,"status":"ok","amount":null,)"
-            R"("created_at":"yesterday","note":"a\"b"})");
+  EXPECT_EQ(b.raw(0), R"({"id":1,"status":"ok","amount":10.5,)"
+                      R"("created_at":"2026-11-29T10:00:00Z","note":null})");
+  EXPECT_EQ(b.raw(2), R"({"id":3,"status":"ok","amount":null,)"
+                      R"("created_at":"yesterday","note":"a\"b"})");
   // The attribute holds the value itself, not its JSON form.
   EXPECT_EQ(b.attribute(2, "note"), "a\"b");
 }
@@ -116,7 +115,8 @@ TEST(ReadTest, AQueryIsReadLikeATable) {
   auto s = MustCreate(ctx, spec);
   Results r = s->Read();
   ASSERT_TRUE(r.ok()) << r.error();
-  EXPECT_EQ(Rows(r), (std::vector<std::string>{"id=2;s=FAILED", "id=4;s=FAILED"}));
+  EXPECT_EQ(Rows(r),
+            (std::vector<std::string>{"id=2;s=FAILED", "id=4;s=FAILED"}));
 }
 
 TEST(ReadTest, TheCursorReadsOnlyNewRowsInOrder) {
@@ -138,8 +138,9 @@ TEST(ReadTest, TheCursorReadsOnlyNewRowsInOrder) {
   Results next = s->Read({.after = first.cursor()});
   ASSERT_TRUE(next.ok()) << next.error();
   EXPECT_EQ(next.rows_seen(), 1u);
-  EXPECT_EQ(Rows(next), (std::vector<std::string>{
-                            "id=4;status=failed;amount=7.25;created_at=2026-11-30"}));
+  EXPECT_EQ(Rows(next),
+            (std::vector<std::string>{
+                "id=4;status=failed;amount=7.25;created_at=2026-11-30"}));
   EXPECT_EQ(*next.cursor(), "i:4");
 
   // New rows appear after the cursor.
@@ -153,8 +154,9 @@ TEST(ReadTest, TheCursorReadsOnlyNewRowsInOrder) {
 
   EXPECT_EQ(s->Sql({.after = "4"}),
             "SELECT * FROM \"orders\" WHERE \"id\" > ?1 ORDER BY \"id\"");
-  EXPECT_EQ(s->Sql(), "SELECT * FROM \"orders\" WHERE \"id\" IS NOT NULL "
-                      "ORDER BY \"id\"");
+  EXPECT_EQ(s->Sql(),
+            "SELECT * FROM \"orders\" WHERE \"id\" IS NOT NULL "
+            "ORDER BY \"id\"");
 }
 
 TEST(ReadTest, ACursorKeepsItsType) {
@@ -166,7 +168,8 @@ TEST(ReadTest, ACursorKeepsItsType) {
   SessionSpec spec;
   // Computed columns have no type affinity: a number compared with text
   // would always be smaller.
-  spec.source = {.driver = "sqlite", .connection = db.path(),
+  spec.source = {.driver = "sqlite",
+                 .connection = db.path(),
                  .query = "SELECT id * 1 AS k, score + 0 AS s, code FROM m",
                  .cursor_column = "k"};
   EXPECT_EQ(MustCreate(ctx, spec)->Read({.after = "i:9"}).rows_seen(), 2u);
@@ -187,7 +190,9 @@ TEST(ReadTest, ARealCursorIsExact) {
             "INSERT INTO f VALUES (0.1 + 0.2), (0.30000000000000010);");
   Context ctx;
   SessionSpec spec;
-  spec.source = {.driver = "sqlite", .connection = db.path(), .table = "f",
+  spec.source = {.driver = "sqlite",
+                 .connection = db.path(),
+                 .table = "f",
                  .cursor_column = "v"};
   auto s = MustCreate(ctx, spec);
   Results first = s->Read({.max_rows = 1});
@@ -203,7 +208,9 @@ TEST(ReadTest, AnInfinityCursorStillWorks) {
             "INSERT INTO f VALUES (1.5), (9e999), (-9e999);");
   Context ctx;
   SessionSpec spec;
-  spec.source = {.driver = "sqlite", .connection = db.path(), .table = "f",
+  spec.source = {.driver = "sqlite",
+                 .connection = db.path(),
+                 .table = "f",
                  .cursor_column = "v"};
   auto s = MustCreate(ctx, spec);
   Results first = s->Read({.max_rows = 1});
@@ -235,15 +242,18 @@ TEST(ReadTest, NoCursorAfterAnErrorOrForABlob) {
             "INSERT INTO e VALUES (1, x'01'), (2, x'02');");
   Context ctx;
   SessionSpec spec;
-  spec.source = {.driver = "sqlite", .connection = db.path(), .table = "e",
+  spec.source = {.driver = "sqlite",
+                 .connection = db.path(),
+                 .table = "e",
                  .cursor_column = "b"};
   Results r = MustCreate(ctx, spec)->Read();
   EXPECT_EQ(r.status().code(), StatusCode::kInvalidArgument);
   EXPECT_FALSE(r.cursor().has_value());
   // A row that fails half way through the read.
   spec.source.table.clear();
-  spec.source.query = "SELECT id, json(CASE WHEN id = 2 THEN 'x' ELSE '1' END) AS v "
-                      "FROM e";
+  spec.source.query =
+      "SELECT id, json(CASE WHEN id = 2 THEN 'x' ELSE '1' END) AS v "
+      "FROM e";
   spec.source.cursor_column = "id";
   r = MustCreate(ctx, spec)->Read();
   EXPECT_EQ(r.status().code(), StatusCode::kSourceError);
@@ -270,8 +280,11 @@ TEST(ReadTest, TimesComeFromTextNumbersOrAZoneOffset) {
             "INSERT INTO ev VALUES (NULL, 'none');");
   Context ctx;
   SessionSpec spec;
-  spec.source = {.driver = "sqlite", .connection = db.path(), .table = "ev",
-                 .time_column = "t", .time_unit = TimeUnit::kMilliseconds,
+  spec.source = {.driver = "sqlite",
+                 .connection = db.path(),
+                 .table = "ev",
+                 .time_column = "t",
+                 .time_unit = TimeUnit::kMilliseconds,
                  .time_offset_minutes = 60};
   auto s = MustCreate(ctx, spec);
   Results r = s->Read();
@@ -298,7 +311,8 @@ TEST(ReadTest, TimesComeFromTextNumbersOrAZoneOffset) {
 }
 
 TEST(ReadTest, BlobsAreHex) {
-  TestDb db("blob", "CREATE TABLE b (v BLOB); INSERT INTO b VALUES (x'00ff1a');");
+  TestDb db("blob",
+            "CREATE TABLE b (v BLOB); INSERT INTO b VALUES (x'00ff1a');");
   Context ctx;
   SessionSpec spec;
   spec.source = {.driver = "sqlite", .connection = db.path(), .table = "b"};
@@ -311,12 +325,15 @@ TEST(ReadTest, BlobsAreHex) {
 
 TEST(ReadTest, CallbackModeDeliversBatchesAndCanStop) {
   std::string sql = "CREATE TABLE n (i INTEGER);";
-  sql += "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c "
-         "WHERE x < 10000) INSERT INTO n SELECT x FROM c;";
+  sql +=
+      "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c "
+      "WHERE x < 10000) INSERT INTO n SELECT x FROM c;";
   TestDb db("callback", sql);
   Context ctx;
   SessionSpec spec;
-  spec.source = {.driver = "sqlite", .connection = db.path(), .table = "n",
+  spec.source = {.driver = "sqlite",
+                 .connection = db.path(),
+                 .table = "n",
                  .cursor_column = "i"};
   auto s = MustCreate(ctx, spec);
 
@@ -344,12 +361,15 @@ TEST(ReadTest, CallbackModeDeliversBatchesAndCanStop) {
 
 TEST(ReadTest, OneSessionReadsFromSeveralThreads) {
   std::string sql = "CREATE TABLE n (i INTEGER PRIMARY KEY, s TEXT);";
-  sql += "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c "
-         "WHERE x < 20000) INSERT INTO n SELECT x, 'row ' || x FROM c;";
+  sql +=
+      "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c "
+      "WHERE x < 20000) INSERT INTO n SELECT x, 'row ' || x FROM c;";
   TestDb db("threads", sql);
   Context ctx;
   SessionSpec spec;
-  spec.source = {.driver = "sqlite", .connection = db.path(), .table = "n",
+  spec.source = {.driver = "sqlite",
+                 .connection = db.path(),
+                 .table = "n",
                  .cursor_column = "i"};
   spec.filter = Filter::Regex("7$", FieldRef::Attr("s")) ||
                 Filter::AttrContains("s", "99");
@@ -369,8 +389,8 @@ TEST(ReadTest, OneSessionReadsFromSeveralThreads) {
 TEST(ReadTest, DatabaseErrorsCarryTheirMessage) {
   Context ctx;
   SessionSpec spec;
-  spec.source = {.driver = "sqlite", .connection = "/nonexistent/x.db",
-                 .table = "t"};
+  spec.source = {
+      .driver = "sqlite", .connection = "/nonexistent/x.db", .table = "t"};
   auto s = MustCreate(ctx, spec);
   Results r = s->Read();
   EXPECT_EQ(r.status().code(), StatusCode::kSourceError);

@@ -9,7 +9,7 @@ Implemented in `src/drivers/postgres.cc` and enabled by default via `-DFBMQ_WITH
 - **Validation via `PQconninfoParse`:**
   - Must set `host` or `hostaddr`; otherwise fails with `StatusCode::kInvalidArgument`.
   - Rejects `service`, `servicefile`, and `passfile` keys.
-  - Explicitly passes `passfile=/dev/null` (`NUL` on Windows) and, on `libpq` >= 18 where `servicefile` is recognized, `servicefile=/dev/null` to `PQconnectdbParams`, preventing `~/.pgpass` and service file reads.
+  - Explicitly passes `passfile=/dev/null` and, on `libpq` >= 18 where `servicefile` is recognized, `servicefile=/dev/null` to `PQconnectdbParams`, preventing `~/.pgpass` and service file reads.
   - Other unspecified parameters still inherit `PG*` environment variables from `libpq`.
 - **Notice suppression:** Installs a no-op `PQsetNoticeProcessor` so server notices are not written to `stderr`.
 - **Session setup (`kSetup`):** Runs immediately after connecting:

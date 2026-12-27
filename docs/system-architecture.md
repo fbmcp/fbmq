@@ -25,7 +25,7 @@ daph / fbmcp-query / fbmcp-assist  (Layer 4–5 portal, MCP servers, AI assistan
 `fbmcp-w` references `fbmq`'s C# binding directly as a project reference in `Fbmcp.Native.csproj`:
 
 - Project reference: `$(FbmcpSrc)/fbmq/bindings/csharp/Fbmq/Fbmq.csproj`
-- Native library resolution: `FbmqLibrary` loads `libfbmq.so` / `libfbmq.dylib` / `fbmq.dll` from `FBMQ_LIBRARY` (or the path configured in `native.fbmq` in `fbmcp-w`), falling back to `runtimes/<rid>/native/` next to the `fbmcp` executable.
+- Native library resolution: `FbmqLibrary` loads `libfbmq.so` / `libfbmq.dylib` from `FBMQ_LIBRARY` (or the path configured in `native.fbmq` in `fbmcp-w`), falling back to `runtimes/<rid>/native/` next to the `fbmcp` executable.
 - On-demand loading: `Fbmcp.Native.NativeLibraries.LoadSource` loads `fbmq` only when a workflow configures a `db` source (or when checking versions/licenses). Workflows that read only archives/files (`fbme`/`fbmp`) or HTTP APIs (`fbma`) do not require `fbmq` or its database client libraries to be loaded at runtime.
 
 ## Workflow Source Mapping and Pipeline Integration
@@ -54,6 +54,6 @@ In `fbmcp-docker/fbmcp-w/Dockerfile`:
 ## Licensing and Integrity (`fbmcp-l`)
 
 - `fbmcp-l` (`Fbmcp.LicenseTool`) generates signed `fbmq.lic` tokens (product `"fbmq"`, Ed25519 `FBM1` format) and maintains the public keys embedded in `src/license/pubkeys.generated.h`.
-- `fbmcp-w` resolves `fbmq.lic` via `license.fbmqPath`, `license.dir`, or `fbmq`'s standard search order (`FBMQ_LICENSE`, `FBMQ_LICENSE_FILE`, working directory, library directory, `/etc/fbm/fbmq.lic` on Unix or `%ProgramData%\fbm\fbmq.lic` on Windows).
+- `fbmcp-w` resolves `fbmq.lic` via `license.fbmqPath`, `license.dir`, or `fbmq`'s standard search order (`FBMQ_LICENSE`, `FBMQ_LICENSE_FILE`, working directory, library directory, `/etc/fbm/fbmq.lic`).
 - `Fbmcp.Native.csproj` includes `fbmq/src/license/pubkeys.generated.h` as an `AdditionalFiles` input to `Fbmcp.Config.Integrity.Generators` (`WorkerIntegritySourceGenerator`), allowing `fbmcp-w` to verify `libfbmq` at runtime using `fbmq_attest(nonce, out_mac)`.
 - In `fbmcp-w` CLI commands, `fbmcp license status` and `fbmcp license verify --product fbmq` call into `FbmqContext` to inspect `fbmq.lic`.
